@@ -60,3 +60,48 @@ form.addEventListener("submit", function(event){
 
     form.reset();
 });
+
+//fetch
+const response = await fetch("/productos");
+const productsContainer = document.querySelector("#productsContainer");
+const productsError = document.querySelector("#productsError");
+
+async function loadProducts() {
+
+    try {
+
+        const response = await fetch("http://localhost:3000/productos");
+
+        if (!response.ok) {
+            throw new Error("Error al obtener productos");
+        }
+
+        const products = await response.json();
+
+        productsContainer.innerHTML = "";
+
+        products.forEach(product => {
+
+            const card = document.createElement("div");
+
+            card.classList.add("product-card");
+
+            card.innerHTML = `
+                <h4>${product.nombre}</h4>
+                <p><strong>Precio:</strong> $${product.precio}</p>
+            `;
+
+            productsContainer.appendChild(card);
+
+        });
+
+    } catch (error) {
+
+        productsError.textContent =
+            "No fue posible cargar los productos. Verifica que el servidor esté encendido.";
+
+    }
+
+}
+
+loadProducts();
