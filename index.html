@@ -22,7 +22,7 @@
     </header>
 
     <main class="main-content">
-        <h1>Welcome to RStore</h1>
+        <h1 class="tittles-text">Welcome to RStore</h1>
 
         <p>
             RStore ews una tienda online que ofrece productos electrónicos
@@ -32,7 +32,7 @@
             Porveer articulos electróncos de calidad
         </p>
 
-        <button id="themeButton">Change Theme</button>
+        <button id="themeButton">Cambiar tema</button>
 
         <h3>Featured Products</h3>
         <ul>
@@ -40,6 +40,29 @@
             <li>Smartphones</li>
             <li>Gaming Accessories</li>
         </ul>
+        
+        <h3>Realizar pedido</h3>
+        <form id="orderForm">
+            <div>
+                <label for="customerName">Nombre del producto:</label><br>
+                <input type="text" id="customerName">
+            </div>
+            <br>
+            <div>
+                <label for="email">Correo:</label><br>
+                <input type="email" id="email">
+            </div>
+            <br>
+
+            <div>
+                <label for="quantity">Cantidad:</label><br>
+                <input type="number" id="quantity">
+            </div>
+            
+            <br>
+            <button type="submit">Realizar pedido</button>
+            <p id="message"></p>
+        </form>
     </main>
 
     <footer class="principal-footer">
