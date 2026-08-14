@@ -54,3 +54,19 @@ body{
     font-family: "Segoe UI", Arial, sans-serif;
     background:#507ab4;
 }
+
+#themeButton{
+    margin-top:20px;
+    padding:12px 25px;
+    background:#003399;
+    color:white;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+    font-size:16px;
+    transition:.3s;
+}
+
+#themeButton:hover{
+    background:#001f66;
+}
