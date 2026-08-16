@@ -54,7 +54,7 @@ form.addEventListener("submit", async function(event){
     }
 
     try {
-        const response = await fetch("http://localhost:3000/pedido", {
+        const response = await fetch("/pedido", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -85,7 +85,7 @@ async function loadProducts() {
 
     try {
 
-        const response = await fetch("http://localhost:3000/productos");
+        const response = await fetch("/productos");
 
         if (!response.ok) {
             throw new Error("Error al obtener productos");

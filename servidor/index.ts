@@ -35,8 +35,15 @@ const productos: Producto[] = [
     }
 ];
 
-app.get("/", (req: Request, res: Response): void => {
+const rootPath = path.resolve(__dirname, "..");
+
+app.use(express.static(rootPath));
+
+/*app.get("/", (req: Request, res: Response): void => {
     res.send("Hola desde tienda");
+});*/
+app.get("/", (req: Request, res: Response): void => {
+    res.sendFile(path.join(rootPath, "index.html"));
 });
 
 app.get("/productos", (req: Request, res: Response): void => {
@@ -45,4 +52,12 @@ app.get("/productos", (req: Request, res: Response): void => {
 
 app.listen(PORT, (): void => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+});
+
+//const rootPath = path.resolve(__dirname, "..");
+
+app.use(express.static(rootPath));
+
+app.get("/", (req: Request, res: Response) => {
+    res.sendFile(path.join(rootPath, "index.html"));
 });
