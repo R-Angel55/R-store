@@ -11,7 +11,7 @@ button.addEventListener("click", function () {
     if (darkMode) {
         body.style.backgroundColor = "#1b1b1b";
         body.style.color = "white";
-        title.textContent = "Dark Mode Enabled";
+        title.textContent = "Welcome to RStore";
         button.textContent = "Light Mode";
     } else {
         body.style.backgroundColor = "#507ab4";

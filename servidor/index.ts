@@ -1,6 +1,19 @@
+import dotenv from "dotenv";
+
+dotenv.config();
 import express, { Request, Response } from "express";
 import path from "path";
 
+import { Pool } from "pg";
+
+
+const pool = new Pool({
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+});
 
 
 const app = express();
@@ -12,7 +25,7 @@ interface Producto {
     precio: number;
 }
 
-const productos: Producto[] = [
+/*const productos: Producto[] = [
     {
         id: 1,
         nombre: "Laptop Gamer",
@@ -33,11 +46,12 @@ const productos: Producto[] = [
         nombre: "Monitor 24 pulgadas",
         precio: 3299
     }
-];
+];*/
 
 const rootPath = path.resolve(__dirname, "..");
 
 app.use(express.static(rootPath));
+app.use(express.json());
 
 /*app.get("/", (req: Request, res: Response): void => {
     res.send("Hola desde tienda");
@@ -46,8 +60,54 @@ app.get("/", (req: Request, res: Response): void => {
     res.sendFile(path.join(rootPath, "index.html"));
 });
 
-app.get("/productos", (req: Request, res: Response): void => {
+/*app.get("/productos", (req: Request, res: Response): void => {
     res.json(productos);
+});*/
+
+app.get("/productos", async (req, res) => {
+
+    try {
+
+        const resultado = await pool.query(
+            "SELECT * FROM productos ORDER BY id_producto"
+        );
+
+        res.json(resultado.rows);
+
+    } catch (error) {
+        console.error("Error en GET /productos:", error);
+        res.status(500).json({
+            mensaje: "Error al obtener productos."
+        });
+
+    }
+
+});
+
+app.post("/productos", async (req, res) => {
+
+    const { nombre, precio, stock } = req.body;
+
+    try {
+
+        await pool.query(
+            "INSERT INTO productos(nombre, precio, stock) VALUES($1,$2,$3)",
+            [nombre, precio, stock]
+        );
+
+        res.status(201).json({
+            mensaje: "Producto agregado correctamente."
+        });
+
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).json({
+            mensaje: "No fue posible insertar el producto."
+        });
+
+    }
+
 });
 
 app.listen(PORT, (): void => {
@@ -56,8 +116,10 @@ app.listen(PORT, (): void => {
 
 //const rootPath = path.resolve(__dirname, "..");
 
-app.use(express.static(rootPath));
-
-app.get("/", (req: Request, res: Response) => {
-    res.sendFile(path.join(rootPath, "index.html"));
-});
+pool.connect()
+    .then(() => {
+        console.log("Conectado a PostgreSQL");
+    })
+    .catch((error) => {
+        console.error("Error de conexión:", error.message);
+    });
