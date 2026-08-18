@@ -40,6 +40,7 @@ app.get("/", (req, res) => {
 app.get("/productos", (req, res) => {
     res.json(productos);
 });
+
 app.listen(PORT, () => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
 });
