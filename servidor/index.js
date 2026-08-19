@@ -17,7 +17,7 @@ const pool = new pg_1.Pool({
 });
 const app = (0, express_1.default)();
 const PORT = 3000;
-const productos = [
+/*const productos: Producto[] = [
     {
         id: 1,
         nombre: "Laptop Gamer",
@@ -38,7 +38,7 @@ const productos = [
         nombre: "Monitor 24 pulgadas",
         precio: 3299
     }
-];
+];*/
 const rootPath = path_1.default.resolve(__dirname, "..");
 app.use(express_1.default.static(rootPath));
 app.use(express_1.default.json());
