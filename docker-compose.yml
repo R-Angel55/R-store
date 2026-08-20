@@ -1,0 +1,102 @@
+#version: '3.8'
+
+#services:
+  # === BASE DE DATOS ===
+ # db:
+  #  image: postgres:15-alpine
+   # container_name: rstore-db
+    #restart: always
+    ##environment:
+      #POSTGRES_DB: tienda_db
+      #POSTGRES_USER: postgres
+#      POSTGRES_PASSWORD: postgres
+ #   ports:
+  #    - "5432:5432"
+   # volumes:
+    #  - postgres_data:/var/lib/postgresql/data
+#      - ./db/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql
+ #     - ./db/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql
+  #  networks:
+   #   - rstore-network
+#    healthcheck:
+ #     test: ["CMD-SHELL", "pg_isready -U postgres"]
+  #    interval: 10s
+   #   timeout: 5s
+  #  retries: 5
+
+  # === APLICACIÓN ===
+  #app:
+   # build:
+    #  context: ./servidor
+     # dockerfile: Dockerfile
+#    container_name: rstore-app
+ #   restart: always
+  #  ports:
+   #   - "3000:3000"
+#    environment:
+ #     DB_HOST: db
+  #    DB_PORT: 5432
+   #   DB_NAME: tienda_db
+    #  DB_USER: postgres
+     # DB_PASSWORD: postgres
+    #depends_on:
+#      db:
+ #       condition: service_healthy
+  #  networks:
+   #   - rstore-network
+ #   volumes:
+  #    - ./servidor:/app
+   #   - /app/node_modules
+
+#networks:
+ # rstore-network:
+  #  driver: bridge
+
+#volumes:
+#  postgres_data:
+
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: tienda_db
+    environment:
+      POSTGRES_DB: tienda_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: ./servidor
+      dockerfile: Dockerfile
+    container_name: tienda_app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: tienda_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres123
+      STATIC_PATH: /app/static
+
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./:/app/static
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

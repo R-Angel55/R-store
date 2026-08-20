@@ -48,7 +48,9 @@ interface Producto {
     }
 ];*/
 
-const rootPath = path.resolve(__dirname, "..");
+//const rootPath = path.resolve(__dirname, "..");
+const rootPath = process.env.STATIC_PATH || path.resolve(__dirname, "..");
+
 
 app.use(express.static(rootPath));
 app.use(express.json());
@@ -56,9 +58,9 @@ app.use(express.json());
 /*app.get("/", (req: Request, res: Response): void => {
     res.send("Hola desde tienda");
 });*/
-app.get("/", (req: Request, res: Response): void => {
-    res.sendFile(path.join(rootPath, "index.html"));
-});
+    app.get("/", (req: Request, res: Response): void => {
+        res.sendFile(path.join(rootPath, "index.html"));
+    });
 
 /*app.get("/productos", (req: Request, res: Response): void => {
     res.json(productos);
