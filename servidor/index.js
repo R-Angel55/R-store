@@ -42,15 +42,12 @@ const PORT = 3000;
 const rootPath = path_1.default.resolve(__dirname, "..");
 app.use(express_1.default.static(rootPath));
 app.use(express_1.default.json());
-/*app.get("/", (req: Request, res: Response): void => {
-    res.send("Hola desde tienda");
-});*/
+
 app.get("/", (req, res) => {
     res.sendFile(path_1.default.join(rootPath, "index.html"));
 });
-/*app.get("/productos", (req: Request, res: Response): void => {
-    res.json(productos);
-});*/
+
+
 app.get("/productos", async (req, res) => {
     try {
         const resultado = await pool.query("SELECT * FROM productos ORDER BY id_producto");
@@ -81,7 +78,7 @@ app.post("/productos", async (req, res) => {
 app.listen(PORT, () => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
 });
-//const rootPath = path.resolve(__dirname, "..");
+
 pool.connect()
     .then(() => {
     console.log("Conectado a PostgreSQL");
@@ -89,4 +86,3 @@ pool.connect()
     .catch((error) => {
     console.error("Error de conexión:", error.message);
 });
-//# sourceMappingURL=index.js.map

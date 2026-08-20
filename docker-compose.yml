@@ -5,8 +5,8 @@ services:
     image: postgres:15-alpine
     container_name: tienda_db
     environment:
-      POSTGRES_DB: tienda_db
-      POSTGRES_USER: postgres
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER} 
       POSTGRES_PASSWORD: ${DB_PASSWORD}  # ← Toma del .env
     ports:
       - "5432:5432"
@@ -31,10 +31,10 @@ services:
     env_file:
       - .env  # ← Carga TODAS las variables del .env
     environment:
-      DB_HOST: db  # ← SOBRESCRIBE DB_HOST (localhost → db)
-      DB_PORT: 5432
-      DB_NAME: tienda_db
-      DB_USER: postgres
+      DB_HOST: ${DB_HOST1}
+      DB_PORT: ${DB_PORT}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}  # ← Toma la contraseña del .env
       STATIC_PATH: /app/static
     ports:
