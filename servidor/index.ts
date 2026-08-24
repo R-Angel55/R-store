@@ -15,7 +15,6 @@ const pool = new Pool({
     password: process.env.DB_PASSWORD,
 });
 
-
 const app = express();
 const PORT: number = 3000;
 
