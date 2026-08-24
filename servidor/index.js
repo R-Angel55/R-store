@@ -75,6 +75,7 @@ app.post("/productos", async (req, res) => {
         });
     }
 });
+
 app.listen(PORT, () => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
 });
