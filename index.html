@@ -34,36 +34,56 @@
 
         <button id="themeButton">Cambiar tema</button>
 
-        <h3>Featured Products</h3>
-        <ul>
-            <li>Laptops</li>
-            <li>Smartphones</li>
-            <li>Gaming Accessories</li>
-        </ul>
         
-        <h3>Realizar pedido</h3>
-        <form id="orderForm">
-            <div>
-                <label for="customerName">Nombre del producto:</label><br>
-                <input type="text" id="customerName">
-            </div>
-            <br>
-            <div>
-                <label for="email">Correo:</label><br>
-                <input type="email" id="email">
-            </div>
-            <br>
-
-            <div>
-                <label for="quantity">Cantidad:</label><br>
-                <input type="number" id="quantity">
-            </div>
-            
-            <br>
-            <button type="submit">Realizar pedido</button>
-            <p id="message"></p>
-        </form>
+        
+        
+        
+       
     </main>
+
+    <article>
+        <header>
+            <h3>Featured Products</h3>
+        </header>
+        <main>
+            <div id="productsContainer"></div>       
+            <p id="productsError"></p>
+        </main>
+        <footer></footer>
+
+    </article>
+    <article>
+        <header>
+            <h3>Realizar pedido</h3>
+        </header>
+
+        <main>
+            <form id="orderForm">
+                <div>
+                    <label for="customerName">Nombre del producto:</label><br>
+                    <input type="text" id="customerName">
+                </div>
+                <br>
+                <div>
+                    <label for="email">Correo:</label><br>
+                    <input type="email" id="email">
+                </div>
+                <br>
+
+                <div>
+                    <label for="quantity">Cantidad:</label><br>
+                    <input type="number" id="quantity">
+                </div>
+            
+                <br>
+                <button type="submit">Realizar pedido</button>
+                <p id="message"></p>
+            </form>
+        </main>
+        <footer>
+            <p></p>
+        </footer>
+    </article>
 
     <footer class="principal-footer">
         <p class="g-text">Rubén Angel Alfonso</p>

@@ -90,3 +90,32 @@ form input{
     margin-top:15px;
     font-weight:bold;
 }
+
+#productsContainer{
+    display:flex;
+    flex-wrap:wrap;
+    gap:15px;
+    margin:20px 0;
+}
+
+.product-card{
+    background:white;
+    color:black;
+    padding:15px;
+    border-radius:10px;
+    width:200px;
+    box-shadow:0 2px 8px rgba(0,0,0,.2);
+}
+
+.product-card h4{
+    margin:0 0 10px;
+}
+
+.product-card p{
+    margin:5px 0;
+}
+
+#productsError{
+    color:red;
+    font-weight:bold;
+}
