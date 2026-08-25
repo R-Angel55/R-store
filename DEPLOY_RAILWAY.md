@@ -70,7 +70,18 @@ Railway construira la aplicacion usando el `Dockerfile` de la raiz.
 
 ## 4. Configurar las variables de entorno
 
-En **Application > Variables**, agrega estas variables. Los valores de PostgreSQL deben copiarse desde las variables que Railway muestra en el servicio de base de datos:
+El error `password authentication failed for user "postgre"` significa que la aplicacion esta usando una combinacion incorrecta de usuario y contrasena. No inventes estos valores ni uses los del `.env` local.
+
+En **Application > Variables**, elimina cualquier valor manual antiguo de `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`. La opcion recomendada es crear una sola variable referenciada al servicio PostgreSQL:
+
+```text
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+STATIC_PATH=/app
+```
+
+El nombre `Postgres` debe coincidir exactamente con el nombre del servicio de base de datos. Railway resolvera automaticamente el usuario, la contrasena, el host, el puerto y la base de datos correctos.
+
+Si prefieres usar variables separadas, configura referencias para todas ellas, sin mezclar valores del `.env` local:
 
 ```text
 DB_HOST=<PGHOST del servicio PostgreSQL>
@@ -83,8 +94,6 @@ STATIC_PATH=/app
 
 No uses `localhost` para `DB_HOST`: dentro de Railway debe ser el host interno proporcionado por PostgreSQL. Tampoco uses `5432` a menos que `PGPORT` tenga exactamente ese valor.
 
-Como alternativa, si Railway permite referencias entre servicios, asigna directamente:
-
 ```text
 DB_HOST=${{Postgres.PGHOST}}
 DB_PORT=${{Postgres.PGPORT}}
@@ -93,7 +102,13 @@ DB_USER=${{Postgres.PGUSER}}
 DB_PASSWORD=${{Postgres.PGPASSWORD}}
 ```
 
-El nombre `Postgres` debe coincidir con el nombre real del servicio de base de datos.
+El nombre `Postgres` debe coincidir con el nombre real del servicio de base de datos. Si cambias o regeneras la contrasena de PostgreSQL, actualiza las referencias y vuelve a desplegar la aplicacion.
+
+Despues de guardar las variables:
+
+1. Abre **Deployments** en la aplicacion.
+2. Selecciona **Redeploy** o crea un nuevo deploy con un push.
+3. En los logs, confirma que aparece `Conectado a PostgreSQL`.
 
 ## 5. Crear las tablas y cargar datos
 
@@ -106,7 +121,13 @@ psql "postgresql://<PGUSER>:<PGPASSWORD>@<PGHOST>:<PGPORT>/<PGDATABASE>" -f db/s
 psql "postgresql://<PGUSER>:<PGPASSWORD>@<PGHOST>:<PGPORT>/<PGDATABASE>" -f db/seed.sql
 ```
 
-Si la consola de Railway no acepta archivos locales, copia y ejecuta primero el contenido de `db/schema.sql` y despues el de `db/seed.sql` en el cliente SQL disponible.
+### Opcion recomendada: ejecutar SQL desde Railway
+
+La consola **Shell** del servicio PostgreSQL no contiene los archivos de tu repositorio. Por eso no debes escribir `/schema.sql` ni intentar ejecutarlo como comando; puede producir `Permission denied`.
+
+Abre el servicio PostgreSQL, entra en **Data** o **Query**, copia el contenido completo de `db/schema.sql`, pegalo y ejecutalo. Despues repite el proceso con `db/seed.sql`.
+
+Si tu proyecto no muestra un editor SQL, ejecuta los comandos `psql` anteriores desde tu equipo. Debes reemplazar los valores entre `< >` por las variables reales del servicio PostgreSQL. La ruta correcta dentro del repositorio es `db/schema.sql`, no `/schema.sql`.
 
 ## 6. Desplegar y revisar logs
 

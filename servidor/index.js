@@ -8,13 +8,16 @@ dotenv_1.default.config();
 const express_1 = __importDefault(require("express"));
 const path_1 = __importDefault(require("path"));
 const pg_1 = require("pg");
-const pool = new pg_1.Pool({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-});
+const poolConfig = process.env.DATABASE_URL
+    ? { connectionString: process.env.DATABASE_URL }
+    : {
+        host: process.env.DB_HOST,
+        port: Number(process.env.DB_PORT),
+        database: process.env.DB_NAME,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+    };
+const pool = new pg_1.Pool(poolConfig);
 const app = (0, express_1.default)();
 const PORT = Number(process.env.PORT) || 3000;
 const rootPath = process.env.STATIC_PATH || path_1.default.resolve(__dirname, "..");
@@ -50,8 +53,11 @@ app.post("/productos", async (req, res) => {
         });
     }
 });
-app.listen(PORT, () => {
+/*app.listen(PORT, (): void => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+});*/
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Servidor ejecutandose en el puerto ${PORT}`);
 });
 pool.connect()
     .then(() => {
