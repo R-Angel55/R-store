@@ -16,38 +16,13 @@ const pool = new pg_1.Pool({
     password: process.env.DB_PASSWORD,
 });
 const app = (0, express_1.default)();
-const PORT = 3000;
-/*const productos: Producto[] = [
-    {
-        id: 1,
-        nombre: "Laptop Gamer",
-        precio: 18999
-    },
-    {
-        id: 2,
-        nombre: "Mouse RGB",
-        precio: 599
-    },
-    {
-        id: 3,
-        nombre: "Teclado Mecánico",
-        precio: 1299
-    },
-    {
-        id: 4,
-        nombre: "Monitor 24 pulgadas",
-        precio: 3299
-    }
-];*/
-const rootPath = path_1.default.resolve(__dirname, "..");
+const PORT = Number(process.env.PORT) || 3000;
+const rootPath = process.env.STATIC_PATH || path_1.default.resolve(__dirname, "..");
 app.use(express_1.default.static(rootPath));
 app.use(express_1.default.json());
-
 app.get("/", (req, res) => {
     res.sendFile(path_1.default.join(rootPath, "index.html"));
 });
-
-
 app.get("/productos", async (req, res) => {
     try {
         const resultado = await pool.query("SELECT * FROM productos ORDER BY id_producto");
@@ -75,11 +50,9 @@ app.post("/productos", async (req, res) => {
         });
     }
 });
-
 app.listen(PORT, () => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
 });
-
 pool.connect()
     .then(() => {
     console.log("Conectado a PostgreSQL");
@@ -87,3 +60,4 @@ pool.connect()
     .catch((error) => {
     console.error("Error de conexión:", error.message);
 });
+//# sourceMappingURL=index.js.map

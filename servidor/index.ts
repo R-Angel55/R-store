@@ -16,7 +16,8 @@ const pool = new Pool({
 });
 
 const app = express();
-const PORT: number = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+//const PORT: number = 3000;
 
 interface Producto {
     id: number;
@@ -82,8 +83,12 @@ app.post("/productos", async (req, res) => {
 
 });
 
-app.listen(PORT, (): void => {
+/*app.listen(PORT, (): void => {
     console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
+});*/
+
+app.listen(PORT, "0.0.0.0", (): void => {
+    console.log(`Servidor ejecutandose en el puerto ${PORT}`);
 });
 
 pool.connect()

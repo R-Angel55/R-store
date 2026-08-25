@@ -317,7 +317,6 @@ async function loadProducts() {
             return;
         }
 
-        // ✅ Renderizar productos (igual que tu función original pero con mejor estilo)
         products.forEach((product, index) => {
             const card = document.createElement("div");
             card.classList.add("product-card");
