@@ -1,7 +1,17 @@
 
-CREATE TABLE productos (
+CREATE TABLE IF NOT EXISTS productos (
     id_producto SERIAL PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
     precio DECIMAL(10, 2) NOT NULL,
-    stock INTEGER NOT NULL
+    stock INTEGER NOT NULL CHECK (stock >= 0),
+    CONSTRAINT productos_precio_positivo CHECK (precio > 0)
+);
+
+CREATE TABLE IF NOT EXISTS pedidos (
+    id_pedido SERIAL PRIMARY KEY,
+    email VARCHAR(254) NOT NULL,
+    id_producto INTEGER NOT NULL REFERENCES productos(id_producto),
+    cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+    precio_unitario DECIMAL(10, 2) NOT NULL CHECK (precio_unitario > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
