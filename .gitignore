@@ -1,3 +1,5 @@
 .env
 /servidor/node_modules
 servidor/.env
+servidor/dist/
+complements/

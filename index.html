@@ -1,181 +1,80 @@
-<!--
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RStore - Electronics Store</title>
-    <link rel="stylesheet" href="styles.css">
-
-</head>
-
-<body>
-
-    <header class="encabezado">
-        <h2>RStore</h2>
-
-        <nav class="links-h">
-            <a href="">Home</a>
-            <a href="">Productos</a>
-            <a href="https://www.linkedin.com/in/ruben-angel-alfonso-49447b350?utm_source=share_via&utm_content=profile&utm_medium=member_android">
-                Contacto</a>
-        </nav>
-    </header>
-
-    <main class="main-content">
-        <h1 class="tittles-text">Welcome to RStore</h1>
-
-        <p>
-            RStore ews una tienda online que ofrece productos electrónicos
-        </p>
-
-        <p>
-            Porveer articulos electróncos de calidad
-        </p>
-
-        <button id="themeButton">Cambiar tema</button>
-
-        
-        
-        
-        
-       
-    </main>
-
-    <article>
-        <header>
-            <h3>Featured Products</h3>
-        </header>
-        <main>
-            <div id="productsContainer"></div>       
-            <p id="productsError"></p>
-        </main>
-        <footer></footer>
-
-    </article>
-    <article>
-        <header>
-            <h3>Realizar pedido</h3>
-        </header>
-
-        <main>
-            <form id="orderForm">
-                <div>
-                    <label for="customerName">Nombre del producto:</label><br>
-                    <input type="text" id="customerName">
-                </div>
-                <br>
-                <div>
-                    <label for="email">Correo:</label><br>
-                    <input type="email" id="email">
-                </div>
-                <br>
-
-                <div>
-                    <label for="quantity">Cantidad:</label><br>
-                    <input type="number" id="quantity">
-                </div>
-            
-                <br>
-                <button type="submit">Realizar pedido</button>
-                <p id="message"></p>
-            </form>
-        </main>
-        <footer>
-            <p></p>
-        </footer>
-    </article>
-
-    <footer class="principal-footer">
-        <p class="g-text">Rubén Angel Alfonso</p>
-    </footer>
-
-    <script src="script.js"></script>
-
-</body>
-</html>
--->
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RStore - Tienda de Electrónica</title>
+    <meta name="theme-color" content="#0a0a2e">
+    <title>RStore | Tecnología para tu día a día</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body>
-
     <header class="encabezado">
-        <h2>RStore</h2>
-        <nav class="links-h">
-            <a href="#"><i class="fas fa-home"></i> Inicio</a>
-            <a href="#products"><i class="fas fa-box"></i> Productos</a>
-            <a href="https://www.linkedin.com/in/ruben-angel-alfonso-49447b350" target="_blank">
-                <i class="fab fa-linkedin"></i> Contacto
+        <a class="brand" href="/" aria-label="RStore, inicio">RStore</a>
+        <nav class="links-h" aria-label="Navegación principal">
+            <a href="/"><i class="fas fa-home" aria-hidden="true"></i> Inicio</a>
+            <a href="#products"><i class="fas fa-box" aria-hidden="true"></i> Productos</a>
+            <a href="https://www.linkedin.com/in/ruben-angel-alfonso-49447b350" target="_blank" rel="noreferrer">
+                <i class="fab fa-linkedin" aria-hidden="true"></i> Contacto
             </a>
         </nav>
     </header>
 
-    <main class="main-content">
-        <h1 class="tittles-text">Bienvenido a RStore</h1>
-        <p>Tu tienda online de productos electrónicos de calidad</p>
-        <p>Encuentra los mejores dispositivos y accesorios</p>
-        <button id="themeButton">
-            <i class="fas fa-moon"></i> Cambiar tema
-        </button>
-    </main>
+    <main>
+        <section class="main-content" aria-labelledby="welcome-title">
+            <p class="eyebrow">Tecnología seleccionada para ti</p>
+            <h1 class="tittles-text" id="welcome-title">Bienvenido a RStore</h1>
+            <p>Descubre dispositivos y accesorios para trabajar, crear y disfrutar.</p>
+            <a class="hero-link" href="#products">Explorar productos <i class="fas fa-arrow-down" aria-hidden="true"></i></a>
+        </section>
 
-    <article id="products">
-        <header>
-            <h3><i class="fas fa-star"></i> Productos Destacados</h3>
-        </header>
-        <main>
-            <div id="productsContainer"></div>
-            <p id="productsError"></p>
-        </main>
-    </article>
+        <section id="products" class="content-section" aria-labelledby="products-title">
+            <header class="section-heading">
+                <div>
+                    <p class="eyebrow">Nuestro catálogo</p>
+                    <h2 id="products-title">Productos destacados</h2>
+                </div>
+                <span class="section-icon" aria-hidden="true"><i class="fas fa-sparkles"></i></span>
+            </header>
+            <div id="productsContainer" aria-live="polite">
+                <p class="loading">Cargando productos...</p>
+            </div>
+            <p id="productsError" role="alert"></p>
+        </section>
 
-    <article>
-        <header>
-            <h3><i class="fas fa-shopping-cart"></i> Realizar Pedido</h3>
-        </header>
-        <main>
+        <section class="content-section order-section" aria-labelledby="order-title">
+            <header class="section-heading">
+                <div>
+                    <p class="eyebrow">¿Encontraste lo que buscas?</p>
+                    <h2 id="order-title">Realizar pedido</h2>
+                </div>
+                <span class="section-icon" aria-hidden="true"><i class="fas fa-bag-shopping"></i></span>
+            </header>
             <form id="orderForm">
                 <div>
-                    <label for="customerName">
-                        <i class="fas fa-user"></i> Nombre del producto:
-                    </label>
-                    <input type="text" id="customerName" placeholder="Ej: Laptop Gamer" required>
+                    <label for="productId"><i class="fas fa-box" aria-hidden="true"></i> Producto</label>
+                    <select id="productId" name="productId" required disabled>
+                        <option value="">Cargando catálogo...</option>
+                    </select>
                 </div>
-
                 <div>
-                    <label for="email">
-                        <i class="fas fa-envelope"></i> Correo electrónico:
-                    </label>
-                    <input type="email" id="email" placeholder="ejemplo@correo.com" required>
+                    <label for="email"><i class="fas fa-envelope" aria-hidden="true"></i> Correo electrónico</label>
+                    <input type="email" id="email" name="email" autocomplete="email" placeholder="tu@correo.com" required>
                 </div>
-
                 <div>
-                    <label for="quantity">
-                        <i class="fas fa-cubes"></i> Cantidad:
-                    </label>
-                    <input type="number" id="quantity" min="1" value="1" required>
+                    <label for="quantity"><i class="fas fa-cubes" aria-hidden="true"></i> Cantidad</label>
+                    <input type="number" id="quantity" name="quantity" min="1" step="1" value="1" required>
                 </div>
-
-                <button type="submit">
-                    <i class="fas fa-check"></i> Realizar pedido
+                <button type="submit" disabled>
+                    <i class="fas fa-check" aria-hidden="true"></i> Realizar pedido
                 </button>
-                <p id="message"></p>
+                <p id="message" role="status" aria-live="polite"></p>
             </form>
-        </main>
-    </article>
+        </section>
+    </main>
 
     <footer class="principal-footer">
-        <p class="g-text">
-            <i class="fas fa-code"></i> Rubén Angel Alfonso &copy; 2025
-        </p>
+        <p class="g-text">RStore <span aria-hidden="true">·</span> Tecnología para tu día a día</p>
     </footer>
 
     <script src="script.js"></script>

@@ -1,11 +1,10 @@
 import dotenv from "dotenv";
-
-dotenv.config();
-import express, { Request, Response } from "express";
+import express, { ErrorRequestHandler, Request, Response } from "express";
 import path from "path";
+import { Pool, PoolClient } from "pg";
+import { parseOrderInput, parseProductInput } from "./validation";
 
-import { Pool } from "pg";
-
+dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 const poolConfig = process.env.DATABASE_URL
     ? { connectionString: process.env.DATABASE_URL }
@@ -18,87 +17,129 @@ const poolConfig = process.env.DATABASE_URL
     };
 
 const pool = new Pool(poolConfig);
-
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-//const PORT: number = 3000;
+const rootPath = process.env.STATIC_PATH || path.resolve(__dirname, "../..");
 
-interface Producto {
-    id: number;
-    nombre: string;
-    precio: number;
-}
-
-const rootPath = process.env.STATIC_PATH || path.resolve(__dirname, "..");
-
-
-app.use(express.static(rootPath));
 app.use(express.json());
+app.use(express.static(rootPath));
 
+app.get("/", (_req: Request, res: Response): void => {
+    res.sendFile(path.join(rootPath, "index.html"));
+});
 
-    app.get("/", (req: Request, res: Response): void => {
-        res.sendFile(path.join(rootPath, "index.html"));
-    });
-
-
-app.get("/productos", async (req, res) => {
-
+app.get("/productos", async (_req: Request, res: Response): Promise<void> => {
     try {
-
-        const resultado = await pool.query(
-            "SELECT * FROM productos ORDER BY id_producto"
+        const result = await pool.query(
+            "SELECT id_producto, nombre, precio, stock FROM productos ORDER BY id_producto"
         );
-
-        res.json(resultado.rows);
-
+        res.json(result.rows);
     } catch (error) {
         console.error("Error en GET /productos:", error);
-        res.status(500).json({
-            mensaje: "Error al obtener productos."
-        });
-
+        res.status(500).json({ error: "No fue posible obtener los productos." });
     }
-
 });
 
-app.post("/productos", async (req, res) => {
-
-    const { nombre, precio, stock } = req.body;
+app.post("/productos", async (req: Request, res: Response): Promise<void> => {
+    const product = parseProductInput(req.body);
+    if (!product) {
+        res.status(400).json({
+            error: "Se requiere un nombre, un precio mayor que cero y un stock entero no negativo.",
+        });
+        return;
+    }
 
     try {
-
-        await pool.query(
-            "INSERT INTO productos(nombre, precio, stock) VALUES($1,$2,$3)",
-            [nombre, precio, stock]
+        const result = await pool.query(
+            `INSERT INTO productos (nombre, precio, stock)
+             VALUES ($1, $2, $3)
+             RETURNING id_producto, nombre, precio, stock`,
+            [product.nombre, product.precio, product.stock]
         );
-
-        res.status(201).json({
-            mensaje: "Producto agregado correctamente."
-        });
-
+        res.status(201).json(result.rows[0]);
     } catch (error) {
-        console.error(error);
+        console.error("Error en POST /productos:", error);
+        res.status(500).json({ error: "No fue posible crear el producto." });
+    }
+});
 
-        res.status(500).json({
-            mensaje: "No fue posible insertar el producto."
-        });
-
+app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
+    const order = parseOrderInput(req.body);
+    if (!order) {
+        res.status(400).json({ error: "Correo, producto y cantidad deben ser válidos." });
+        return;
     }
 
+    let client: PoolClient | undefined;
+    try {
+        client = await pool.connect();
+        await client.query("BEGIN");
+        const productResult = await client.query(
+            "SELECT id_producto, nombre, precio, stock FROM productos WHERE id_producto = $1 FOR UPDATE",
+            [order.productId]
+        );
+
+        if (productResult.rowCount === 0) {
+            await client.query("ROLLBACK");
+            res.status(404).json({ error: "El producto seleccionado no existe." });
+            return;
+        }
+
+        const product = productResult.rows[0];
+        if (product.stock < order.quantity) {
+            await client.query("ROLLBACK");
+            res.status(409).json({ error: "No hay stock suficiente para esa cantidad." });
+            return;
+        }
+
+        const orderResult = await client.query(
+            `INSERT INTO pedidos (email, id_producto, cantidad, precio_unitario)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id_pedido, email, id_producto, cantidad, precio_unitario, created_at`,
+            [order.email, order.productId, order.quantity, product.precio]
+        );
+        await client.query(
+            "UPDATE productos SET stock = stock - $1 WHERE id_producto = $2",
+            [order.quantity, order.productId]
+        );
+        await client.query("COMMIT");
+
+        res.status(201).json({
+            message: "Pedido creado correctamente.",
+            order: orderResult.rows[0],
+        });
+    } catch (error) {
+        if (client) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error("Error al revertir POST /pedido:", rollbackError);
+            }
+        }
+        console.error("Error en POST /pedido:", error);
+        res.status(500).json({ error: "No fue posible crear el pedido." });
+    } finally {
+        client?.release();
+    }
 });
 
-/*app.listen(PORT, (): void => {
-    console.log(`Servidor ejecutándose en http://localhost:${PORT}`);
-});*/
+const handleErrors: ErrorRequestHandler = (error, _req, res, _next): void => {
+    if (
+        typeof error === "object" &&
+        error !== null &&
+        "type" in error &&
+        error.type === "entity.parse.failed"
+    ) {
+        res.status(400).json({ error: "El cuerpo JSON no es válido." });
+        return;
+    }
+
+    console.error("Error no controlado en el servidor:", error);
+    res.status(500).json({ error: "Ocurrió un error interno." });
+};
+
+app.use(handleErrors);
 
 app.listen(PORT, "0.0.0.0", (): void => {
-    console.log(`Servidor ejecutandose en el puerto ${PORT}`);
+    console.log(`Servidor ejecutándose en el puerto ${PORT}`);
 });
-
-pool.connect()
-    .then(() => {
-        console.log("Conectado a PostgreSQL");
-    })
-    .catch((error) => {
-        console.error("Error de conexión:", error.message);
-    });
