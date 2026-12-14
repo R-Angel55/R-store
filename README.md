@@ -101,6 +101,22 @@ Returns the catalog, ordered by product ID.
 curl http://localhost:3000/productos
 ```
 
+Optional query parameters:
+
+- `q`: case-insensitive substring search in the product name.
+- `categoria`: exact category.
+- `precioMin` and `precioMax`: inclusive price bounds.
+- `conStock`: `true` for products with stock, `false` for out-of-stock products.
+- `orden`: `precio-asc`, `precio-desc`, or `nombre`.
+
+For example:
+
+```sh
+curl "http://localhost:3000/productos?q=mouse&categoria=Accesorios&precioMin=10&precioMax=50&conStock=true&orden=precio-asc"
+```
+
+Invalid, repeated, or unknown filter parameters return `400 Bad Request`.
+
 Example response (`200 OK`):
 
 ```json
@@ -115,6 +131,14 @@ Example response (`200 OK`):
     "imagen_url": "https://placehold.co/600x400?text=Laptop+HP+Pavilion"
   }
 ]
+```
+
+### `GET /productos/:id`
+
+Returns one product with its metadata. A missing product returns `404 Not Found`; a malformed ID returns `400 Bad Request`.
+
+```sh
+curl http://localhost:3000/productos/1
 ```
 
 ### `POST /productos`

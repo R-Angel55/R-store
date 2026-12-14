@@ -1,6 +1,50 @@
 const assert = require("node:assert/strict");
 const { describe, it } = require("node:test");
-const { parseOrderInput, parseProductInput } = require("./dist/validation.js");
+const {
+    parseOrderInput,
+    parseProductFilters,
+    parseProductId,
+    parseProductInput,
+} = require("./dist/validation.js");
+
+describe("product filter validation", () => {
+    it("accepts and normalizes supported filters", () => {
+        assert.deepEqual(
+            parseProductFilters({
+                q: "  mouse ",
+                categoria: " Accesorios ",
+                precioMin: "10.50",
+                precioMax: "50",
+                conStock: "true",
+                orden: "precio-desc",
+            }),
+            {
+                q: "mouse",
+                categoria: "Accesorios",
+                precioMin: 10.5,
+                precioMax: 50,
+                conStock: true,
+                orden: "precio-desc",
+            },
+        );
+    });
+
+    it("rejects invalid values, ranges, duplicate values, and unknown filters", () => {
+        assert.equal(parseProductFilters({ precioMin: "20", precioMax: "10" }), null);
+        assert.equal(parseProductFilters({ precioMin: "-1" }), null);
+        assert.equal(parseProductFilters({ conStock: "yes" }), null);
+        assert.equal(parseProductFilters({ orden: "precio;drop" }), null);
+        assert.equal(parseProductFilters({ q: ["mouse", "laptop"] }), null);
+        assert.equal(parseProductFilters({ unknown: "value" }), null);
+    });
+
+    it("accepts positive integer IDs and rejects invalid IDs", () => {
+        assert.equal(parseProductId("25"), 25);
+        assert.equal(parseProductId("0"), null);
+        assert.equal(parseProductId("1.5"), null);
+        assert.equal(parseProductId("2147483648"), null);
+    });
+});
 
 describe("product input validation", () => {
     it("trims and accepts a valid product", () => {

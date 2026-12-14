@@ -2,7 +2,12 @@ import dotenv from "dotenv";
 import express, { ErrorRequestHandler, Request, Response } from "express";
 import path from "path";
 import { Pool, PoolClient } from "pg";
-import { parseOrderInput, parseProductInput } from "./validation";
+import {
+    parseOrderInput,
+    parseProductFilters,
+    parseProductId,
+    parseProductInput,
+} from "./validation";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
@@ -28,17 +33,70 @@ app.get("/", (_req: Request, res: Response): void => {
     res.sendFile(path.join(rootPath, "index.html"));
 });
 
-app.get("/productos", async (_req: Request, res: Response): Promise<void> => {
+app.get("/productos", async (req: Request, res: Response): Promise<void> => {
+    const filters = parseProductFilters(req.query);
+    if (!filters) {
+        res.status(400).json({ error: "Los filtros de productos no son válidos." });
+        return;
+    }
+
     try {
         const result = await pool.query(
             `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
              FROM productos
-             ORDER BY id_producto`
+             WHERE ($1::text IS NULL OR nombre ILIKE '%' || $1 || '%')
+               AND ($2::text IS NULL OR categoria = $2)
+               AND ($3::numeric IS NULL OR precio >= $3)
+               AND ($4::numeric IS NULL OR precio <= $4)
+               AND (
+                    $5::boolean IS NULL
+                    OR ($5 AND stock > 0)
+                    OR (NOT $5 AND stock = 0)
+               )
+             ORDER BY
+                CASE WHEN $6::text = 'precio-asc' THEN precio END ASC,
+                CASE WHEN $6::text = 'precio-desc' THEN precio END DESC,
+                CASE WHEN $6::text = 'nombre' THEN nombre END ASC,
+                CASE WHEN $6::text IS NULL THEN id_producto END ASC,
+                id_producto ASC`,
+            [
+                filters.q,
+                filters.categoria,
+                filters.precioMin,
+                filters.precioMax,
+                filters.conStock,
+                filters.orden,
+            ]
         );
         res.json(result.rows);
     } catch (error) {
         console.error("Error en GET /productos:", error);
         res.status(500).json({ error: "No fue posible obtener los productos." });
+    }
+});
+
+app.get("/productos/:id", async (req: Request, res: Response): Promise<void> => {
+    const id = parseProductId(req.params.id);
+    if (id === null) {
+        res.status(400).json({ error: "El ID del producto no es válido." });
+        return;
+    }
+
+    try {
+        const result = await pool.query(
+            `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
+             FROM productos
+             WHERE id_producto = $1`,
+            [id]
+        );
+        if (result.rowCount === 0) {
+            res.status(404).json({ error: "El producto no existe." });
+            return;
+        }
+        res.json(result.rows[0]);
+    } catch (error) {
+        console.error("Error en GET /productos/:id:", error);
+        res.status(500).json({ error: "No fue posible obtener el producto." });
     }
 });
 
