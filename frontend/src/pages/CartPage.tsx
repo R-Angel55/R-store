@@ -139,11 +139,14 @@ export default function CartPage() {
               <span>Total</span>
               <span>{currency.format(total)}</span>
             </div>
-            <p className="mt-4 text-xs leading-5 text-slate-500">
-              El total corresponde al precio de los productos. El checkout aún no está disponible.
-            </p>
             <Link
-              className="mt-6 inline-flex w-full justify-center rounded-xl border border-indigo-200 px-4 py-3 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
+              className="mt-6 inline-flex w-full justify-center rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-800"
+              to="/checkout"
+            >
+              Continuar con la compra
+            </Link>
+            <Link
+              className="mt-3 inline-flex w-full justify-center rounded-xl border border-indigo-200 px-4 py-3 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
               to="/catalogo"
             >
               Seguir comprando

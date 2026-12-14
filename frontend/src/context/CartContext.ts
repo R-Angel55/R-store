@@ -9,6 +9,7 @@ export interface CartContextValue {
   addItem: (product: Producto, quantity?: number) => boolean
   updateQuantity: (productId: number, quantity: number) => boolean
   removeItem: (productId: number) => void
+  clearCart: () => void
 }
 
 export const CartContext = createContext<CartContextValue | null>(null)

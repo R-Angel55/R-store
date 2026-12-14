@@ -22,10 +22,12 @@ export interface ProductFilters {
 
 export class ApiError extends Error {
   readonly status: number
+  readonly productName?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, productName?: string) {
     super(message)
     this.status = status
+    this.productName = productName
     this.name = 'ApiError'
   }
 }
@@ -92,7 +94,9 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
     const message = isRecord(body) && typeof body.error === 'string'
       ? body.error
       : `La solicitud falló (${response.status}).`
-    throw new ApiError(message, response.status)
+    const product = isRecord(body) && isRecord(body.product) ? body.product : null
+    const productName = product && typeof product.nombre === 'string' ? product.nombre : undefined
+    throw new ApiError(message, response.status, productName)
   }
 
   return body

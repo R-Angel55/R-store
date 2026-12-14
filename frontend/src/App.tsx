@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import { useCart } from './context/useCart'
 import CartPage from './pages/CartPage'
+import CheckoutPage from './pages/CheckoutPage'
 import ProductDetailPage from './pages/ProductDetailPage'
 import { getProducts, type ProductFilters, type ProductSortOrder } from './services/api'
 import type { Producto } from './types'
@@ -418,6 +419,7 @@ function App() {
         <Route element={<CatalogPage />} path="/catalogo" />
         <Route element={<ProductDetailPage />} path="/producto/:id" />
         <Route element={<CartPage />} path="/carrito" />
+        <Route element={<CheckoutPage />} path="/checkout" />
         <Route element={<NotFoundPage />} path="*" />
       </Routes>
     </div>

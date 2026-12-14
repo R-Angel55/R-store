@@ -119,6 +119,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems(items.filter((item) => item.product.id_producto !== productId))
   }, [items])
 
+  const clearCart = useCallback(() => setItems([]), [])
+
   const value = useMemo<CartContextValue>(() => {
     const itemCount = items.reduce((count, item) => count + item.quantity, 0)
     const subtotal = items.reduce(
@@ -134,8 +136,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       addItem,
       updateQuantity,
       removeItem,
+      clearCart,
     }
-  }, [items, addItem, updateQuantity, removeItem])
+  }, [items, addItem, updateQuantity, removeItem, clearCart])
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }
