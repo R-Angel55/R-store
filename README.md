@@ -1,22 +1,191 @@
-#Rubén Angel Alfonso
+# RStore
 
-#Electronic Store
+RStore is a small electronics storefront built as a portfolio project. It serves a product catalog and lets customers submit orders for catalog products. Orders and stock updates are saved atomically in PostgreSQL.
 
-#I hope to learn more about styles with css, use JS, and ways or methods to correctly distribute elements in the screen.
+## Features
 
-#Store Project - Dockerized
+- Browse products and available stock.
+- Submit an order with an email address, a catalog product, and a quantity.
+- Create products through the API.
+- Validate order and product data and reject orders that exceed available stock.
+- Start the web app and PostgreSQL together with Docker Compose.
 
-##Requirements 
+Shopping carts, customer authentication, and an administration panel are not part of this phase.
 
-Docker Desktop installed and running 
+## Technology
 
-```bash
-#Raise the project Build and lift containers
+- Frontend: HTML, CSS, and browser JavaScript.
+- Server: Node.js, Express, and TypeScript.
+- Database: PostgreSQL.
+- Containers: Docker and Docker Compose.
 
-docker compose up --build -d 
+## Architecture
 
-# Verify that the app is running
-curl 
+The browser loads static files from the Express server and calls its JSON API. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product row and records the order and stock change in one database transaction.
 
-# View logs in real time
-docker compose logs -f
+## Requirements
+
+- Docker Desktop (or Docker Engine with the Compose plugin) for the containerized setup.
+- Node.js 24 and npm for running the server without Docker.
+- A PostgreSQL instance for running the server without Docker.
+
+## Environment variables
+
+Copy `.env.example` to `.env` for local development. The example values are for local use only; change them where appropriate and never commit `.env`.
+
+| Variable | Purpose | Example |
+| --- | --- | --- |
+| `DB_HOST` | PostgreSQL hostname (overridden to `db` inside Compose) | `localhost` |
+| `DB_PORT` | PostgreSQL port | `5432` |
+| `DB_NAME` | Database name | `rstore` |
+| `DB_USER` | Database user | `rstore` |
+| `DB_PASSWORD` | Local database password | `rstore_local_only` |
+| `PORT` | Server port | `3000` |
+| `APP_PORT` | Host port exposed by Compose | `3000` |
+
+Compose also has local-only defaults, so `.env` is optional for a quick local start. Set real credentials through an untracked `.env` for any shared or deployed environment.
+
+## Run with Docker Compose
+
+From the repository root:
+
+```sh
+docker compose up --build
+```
+
+Open [http://localhost:3000](http://localhost:3000). PostgreSQL runs on port `5432`; Compose waits for its health check before starting the app. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
+
+To stop the services, press `Ctrl+C`, then run:
+
+```sh
+docker compose down
+```
+
+Initialization scripts are not rerun for an existing PostgreSQL volume. To reset the **local development database and delete its data**, run:
+
+```sh
+docker compose down -v
+docker compose up --build
+```
+
+## Run without Docker
+
+1. Install and start PostgreSQL, then create the database and user matching `.env`.
+2. Apply the schema and sample data from the repository root:
+
+   ```sh
+   psql -U rstore -d rstore -f db/schema.sql
+   psql -U rstore -d rstore -f db/seed.sql
+   ```
+
+3. Copy `.env.example` to `.env`. Keep `DB_HOST=localhost` for a local PostgreSQL server and set the database credentials as needed.
+4. Install dependencies, run the tests/build, and start the server:
+
+   ```sh
+   npm --prefix servidor ci
+   npm --prefix servidor test
+   npm --prefix servidor start
+   ```
+
+5. Open [http://localhost:3000](http://localhost:3000).
+
+## API
+
+All endpoints return JSON.
+
+### `GET /productos`
+
+Returns the catalog, ordered by product ID.
+
+```sh
+curl http://localhost:3000/productos
+```
+
+Example response (`200 OK`):
+
+```json
+[
+  {
+    "id_producto": 1,
+    "nombre": "Laptop HP Pavilion",
+    "precio": "899.99",
+    "stock": 15
+  }
+]
+```
+
+### `POST /productos`
+
+Creates a product. `nombre` must be non-empty, `precio` must be greater than zero, and `stock` must be a non-negative integer.
+
+```sh
+curl -X POST http://localhost:3000/productos \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"USB-C Hub","precio":39.99,"stock":12}'
+```
+
+Example response (`201 Created`):
+
+```json
+{
+  "id_producto": 6,
+  "nombre": "USB-C Hub",
+  "precio": "39.99",
+  "stock": 12
+}
+```
+
+Invalid input returns `400 Bad Request`; unexpected server/database errors return a generic `500` response without database details.
+
+### `POST /pedido`
+
+Creates an order for an existing product. The server validates the email, product ID, and positive integer quantity, checks stock, records the order, and decrements stock in one transaction.
+
+```sh
+curl -X POST http://localhost:3000/pedido \
+  -H "Content-Type: application/json" \
+  -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
+```
+
+Example response (`201 Created`):
+
+```json
+{
+  "message": "Pedido creado correctamente.",
+  "order": {
+    "id_pedido": 1,
+    "email": "buyer@example.com",
+    "id_producto": 1,
+    "cantidad": 2,
+    "precio_unitario": "899.99",
+    "created_at": "2026-01-01T12:00:00.000Z"
+  }
+}
+```
+
+Invalid fields return `400 Bad Request`, a missing product returns `404 Not Found`, and insufficient stock returns `409 Conflict`. Database errors return a generic `500` response.
+
+## Project structure
+
+```text
+.
+├── db/
+│   ├── schema.sql
+│   └── seed.sql
+├── servidor/
+│   ├── index.ts
+│   ├── validation.ts
+│   ├── validation.test.js
+│   ├── package.json
+│   └── tsconfig.json
+├── complements/          # Local-only notes and verification artifacts (git-ignored)
+├── Dockerfile
+├── docker-compose.yml
+├── index.html
+├── script.js
+└── styles.css
+```
+
+## Screenshots
+
+_Add application screenshots here._
