@@ -4,24 +4,26 @@ RStore is a small electronics storefront built as a portfolio project. It serves
 
 ## Features
 
-- Browse products and available stock.
-- Submit an order with an email address, a catalog product, and a quantity.
+- Browse, search, filter, and sort products in the Spanish React storefront.
+- View product details and current stock.
+- Maintain a shopping cart with editable quantities, local storage persistence, and stock limits.
+- Submit a multi-product order with an email address and review the order confirmation.
 - Create products through the API.
 - Validate order and product data and reject orders that exceed available stock.
 - Start the web app and PostgreSQL together with Docker Compose.
 
-Shopping carts, customer authentication, and an administration panel are not part of this phase.
+Customer authentication and an administration panel are not part of this phase.
 
 ## Technology
 
-- Frontend: HTML, CSS, and browser JavaScript.
+- Frontend: React, TypeScript, React Router, Tailwind CSS, and Vite.
 - Server: Node.js, Express, and TypeScript.
 - Database: PostgreSQL.
 - Containers: Docker and Docker Compose.
 
 ## Architecture
 
-The browser loads static files from the Express server and calls its JSON API. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product row and records the order and stock change in one database transaction.
+The Spanish React single-page app runs on Vite and sends `/productos` and `/pedidos` requests through its development proxy to the Express JSON API. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction.
 
 ## Requirements
 
@@ -53,7 +55,16 @@ From the repository root:
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). PostgreSQL runs on port `5432`; Compose waits for its health check before starting the app. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
+Compose starts the Express API on port `3000` and PostgreSQL on port `5432`; it waits for the database health check before starting the API. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
+
+In a second terminal, start the React frontend:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) for the storefront. Vite proxies API requests to `http://localhost:3000`.
 
 To stop the services, press `Ctrl+C`, then run:
 
@@ -87,7 +98,14 @@ docker compose up --build
    npm --prefix servidor start
    ```
 
-5. Open [http://localhost:3000](http://localhost:3000).
+5. In another terminal, install and start the frontend:
+
+   ```sh
+   npm --prefix frontend ci
+   npm --prefix frontend run dev
+   ```
+
+6. Open [http://localhost:5173](http://localhost:5173).
 
 ## API
 
@@ -224,6 +242,15 @@ curl -X POST http://localhost:3000/pedido \
 ├── db/
 │   ├── schema.sql
 │   └── seed.sql
+├── frontend/
+│   ├── src/
+│   │   ├── context/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── package.json
+│   └── vite.config.ts
 ├── servidor/
 │   ├── index.ts
 │   ├── validation.ts
