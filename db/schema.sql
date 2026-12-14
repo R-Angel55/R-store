@@ -4,6 +4,9 @@ CREATE TABLE IF NOT EXISTS productos (
     nombre VARCHAR(100) NOT NULL,
     precio DECIMAL(10, 2) NOT NULL,
     stock INTEGER NOT NULL CHECK (stock >= 0),
+    categoria VARCHAR(80) NOT NULL DEFAULT 'General',
+    descripcion TEXT NOT NULL DEFAULT '',
+    imagen_url TEXT NOT NULL DEFAULT '',
     CONSTRAINT productos_precio_positivo CHECK (precio > 0)
 );
 

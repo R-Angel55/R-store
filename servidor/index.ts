@@ -31,7 +31,9 @@ app.get("/", (_req: Request, res: Response): void => {
 app.get("/productos", async (_req: Request, res: Response): Promise<void> => {
     try {
         const result = await pool.query(
-            "SELECT id_producto, nombre, precio, stock FROM productos ORDER BY id_producto"
+            `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
+             FROM productos
+             ORDER BY id_producto`
         );
         res.json(result.rows);
     } catch (error) {
@@ -53,7 +55,7 @@ app.post("/productos", async (req: Request, res: Response): Promise<void> => {
         const result = await pool.query(
             `INSERT INTO productos (nombre, precio, stock)
              VALUES ($1, $2, $3)
-             RETURNING id_producto, nombre, precio, stock`,
+             RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
             [product.nombre, product.precio, product.stock]
         );
         res.status(201).json(result.rows[0]);

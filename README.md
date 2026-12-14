@@ -109,7 +109,10 @@ Example response (`200 OK`):
     "id_producto": 1,
     "nombre": "Laptop HP Pavilion",
     "precio": "899.99",
-    "stock": 15
+    "stock": 15,
+    "categoria": "Computadoras",
+    "descripcion": "Laptop versátil para trabajar, estudiar y disfrutar de contenido.",
+    "imagen_url": "https://placehold.co/600x400?text=Laptop+HP+Pavilion"
   }
 ]
 ```
@@ -131,7 +134,10 @@ Example response (`201 Created`):
   "id_producto": 6,
   "nombre": "USB-C Hub",
   "precio": "39.99",
-  "stock": 12
+  "stock": 12,
+  "categoria": "General",
+  "descripcion": "",
+  "imagen_url": ""
 }
 ```
 
