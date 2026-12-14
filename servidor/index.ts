@@ -1,8 +1,15 @@
 import dotenv from "dotenv";
 import express, { ErrorRequestHandler, Request, Response } from "express";
 import path from "path";
-import { Pool, PoolClient } from "pg";
-import { parseOrderInput, parseProductInput } from "./validation";
+import { Pool } from "pg";
+import {
+    parseOrderInput,
+    parseProductFilters,
+    parseProductId,
+    parseMultiOrderInput,
+    parseProductInput,
+} from "./validation";
+import type { OrderItemInput } from "./validation";
 
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
@@ -21,22 +28,222 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const rootPath = process.env.STATIC_PATH || path.resolve(__dirname, "../..");
 
+interface OrderHeaderRow {
+    id_pedido: number;
+    email: string;
+    total: string;
+    created_at: Date;
+}
+
+interface OrderDetailRow {
+    id_detalle: number;
+    id_producto: number;
+    cantidad: number;
+    precio_unitario: string;
+}
+
+interface CreatedOrder extends OrderHeaderRow {
+    items: OrderDetailRow[];
+}
+
+type CreateOrderResult =
+    | { status: 201; order: CreatedOrder }
+    | { status: 404; error: string; productId: number }
+    | {
+        status: 409;
+        error: string;
+        productId: number;
+        productName: string;
+        availableStock: number;
+        requestedQuantity: number;
+    };
+
+async function createOrder(email: string, items: OrderItemInput[]): Promise<CreateOrderResult> {
+    const client = await pool.connect();
+    let transactionStarted = false;
+
+    try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+
+        const productIds = items.map((item) => item.productId);
+        const quantities = items.map((item) => item.quantity);
+        const productResult = await client.query(
+            `SELECT id_producto, nombre, precio, stock
+             FROM productos
+             WHERE id_producto = ANY($1::integer[])
+             ORDER BY id_producto
+             FOR UPDATE`,
+            [productIds]
+        );
+        const productsById = new Map(
+            productResult.rows.map((product) => [product.id_producto, product])
+        );
+
+        for (const item of items) {
+            const product = productsById.get(item.productId);
+            if (!product) {
+                await client.query("ROLLBACK");
+                transactionStarted = false;
+                return {
+                    status: 404,
+                    error: "Uno de los productos solicitados no existe.",
+                    productId: item.productId,
+                };
+            }
+        }
+
+        for (const item of items) {
+            const product = productsById.get(item.productId);
+            if (product && product.stock < item.quantity) {
+                await client.query("ROLLBACK");
+                transactionStarted = false;
+                return {
+                    status: 409,
+                    error: "No hay stock suficiente para el producto solicitado.",
+                    productId: item.productId,
+                    productName: product.nombre,
+                    availableStock: product.stock,
+                    requestedQuantity: item.quantity,
+                };
+            }
+        }
+
+        const totalResult = await client.query<{ total: string }>(
+            `SELECT COALESCE(SUM(product.precio * requested.cantidad), 0)::numeric(30, 2) AS total
+             FROM unnest($1::integer[], $2::integer[]) AS requested(id_producto, cantidad)
+             JOIN productos AS product ON product.id_producto = requested.id_producto`,
+            [productIds, quantities]
+        );
+        const total = totalResult.rows[0];
+        if (!total) {
+            throw new Error("No se pudo calcular el total del pedido.");
+        }
+        const headerResult = await client.query<OrderHeaderRow>(
+            `INSERT INTO pedidos (email, total)
+             VALUES ($1, $2)
+             RETURNING id_pedido, email, total, created_at`,
+            [email, total.total]
+        );
+        const header = headerResult.rows[0];
+        if (!header) {
+            throw new Error("No se recibió el encabezado del pedido creado.");
+        }
+
+        await client.query(
+            `INSERT INTO pedido_detalle (id_pedido, id_producto, cantidad, precio_unitario)
+             SELECT $1, requested.id_producto, requested.cantidad, product.precio
+             FROM unnest($2::integer[], $3::integer[]) AS requested(id_producto, cantidad)
+             JOIN productos AS product ON product.id_producto = requested.id_producto
+             ORDER BY requested.id_producto`,
+            [header.id_pedido, productIds, quantities]
+        );
+        const stockResult = await client.query(
+            `UPDATE productos AS product
+             SET stock = product.stock - requested.cantidad
+             FROM unnest($1::integer[], $2::integer[]) AS requested(id_producto, cantidad)
+             WHERE product.id_producto = requested.id_producto`,
+            [productIds, quantities]
+        );
+        if (stockResult.rowCount !== items.length) {
+            throw new Error("No se pudo actualizar el stock de todos los productos.");
+        }
+
+        const detailResult = await client.query<OrderDetailRow>(
+            `SELECT id_detalle, id_producto, cantidad, precio_unitario
+             FROM pedido_detalle
+             WHERE id_pedido = $1
+             ORDER BY id_producto`,
+            [header.id_pedido]
+        );
+        await client.query("COMMIT");
+        transactionStarted = false;
+
+        return {
+            status: 201,
+            order: { ...header, items: detailResult.rows },
+        };
+    } catch (error) {
+        if (transactionStarted) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error("Error al revertir la creación del pedido:", rollbackError);
+            }
+        }
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
 app.use(express.json());
 app.use(express.static(rootPath));
 
-app.get("/", (_req: Request, res: Response): void => {
-    res.sendFile(path.join(rootPath, "index.html"));
-});
+app.get("/productos", async (req: Request, res: Response): Promise<void> => {
+    const filters = parseProductFilters(req.query);
+    if (!filters) {
+        res.status(400).json({ error: "Los filtros de productos no son válidos." });
+        return;
+    }
 
-app.get("/productos", async (_req: Request, res: Response): Promise<void> => {
     try {
         const result = await pool.query(
-            "SELECT id_producto, nombre, precio, stock FROM productos ORDER BY id_producto"
+            `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
+             FROM productos
+             WHERE ($1::text IS NULL OR nombre ILIKE '%' || $1 || '%')
+               AND ($2::text IS NULL OR categoria = $2)
+               AND ($3::numeric IS NULL OR precio >= $3)
+               AND ($4::numeric IS NULL OR precio <= $4)
+               AND (
+                    $5::boolean IS NULL
+                    OR ($5 AND stock > 0)
+                    OR (NOT $5 AND stock = 0)
+               )
+             ORDER BY
+                CASE WHEN $6::text = 'precio-asc' THEN precio END ASC,
+                CASE WHEN $6::text = 'precio-desc' THEN precio END DESC,
+                CASE WHEN $6::text = 'nombre' THEN nombre END ASC,
+                CASE WHEN $6::text IS NULL THEN id_producto END ASC,
+                id_producto ASC`,
+            [
+                filters.q,
+                filters.categoria,
+                filters.precioMin,
+                filters.precioMax,
+                filters.conStock,
+                filters.orden,
+            ]
         );
         res.json(result.rows);
     } catch (error) {
         console.error("Error en GET /productos:", error);
         res.status(500).json({ error: "No fue posible obtener los productos." });
+    }
+});
+
+app.get("/productos/:id", async (req: Request, res: Response): Promise<void> => {
+    const id = parseProductId(req.params.id);
+    if (id === null) {
+        res.status(400).json({ error: "El ID del producto no es válido." });
+        return;
+    }
+
+    try {
+        const result = await pool.query(
+            `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
+             FROM productos
+             WHERE id_producto = $1`,
+            [id]
+        );
+        if (result.rowCount === 0) {
+            res.status(404).json({ error: "El producto no existe." });
+            return;
+        }
+        res.json(result.rows[0]);
+    } catch (error) {
+        console.error("Error en GET /productos/:id:", error);
+        res.status(500).json({ error: "No fue posible obtener el producto." });
     }
 });
 
@@ -53,13 +260,46 @@ app.post("/productos", async (req: Request, res: Response): Promise<void> => {
         const result = await pool.query(
             `INSERT INTO productos (nombre, precio, stock)
              VALUES ($1, $2, $3)
-             RETURNING id_producto, nombre, precio, stock`,
+             RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
             [product.nombre, product.precio, product.stock]
         );
         res.status(201).json(result.rows[0]);
     } catch (error) {
         console.error("Error en POST /productos:", error);
         res.status(500).json({ error: "No fue posible crear el producto." });
+    }
+});
+
+app.post("/pedidos", async (req: Request, res: Response): Promise<void> => {
+    const order = parseMultiOrderInput(req.body);
+    if (!order) {
+        res.status(400).json({ error: "Correo y lista de productos deben ser válidos." });
+        return;
+    }
+
+    try {
+        const result = await createOrder(order.email, order.items);
+        if (result.status === 404) {
+            res.status(404).json({ error: result.error, productId: result.productId });
+            return;
+        }
+        if (result.status === 409) {
+            res.status(409).json({
+                error: result.error,
+                product: { id_producto: result.productId, nombre: result.productName },
+                stockDisponible: result.availableStock,
+                cantidadSolicitada: result.requestedQuantity,
+            });
+            return;
+        }
+
+        res.status(201).json({
+            message: "Pedido creado correctamente.",
+            order: result.order,
+        });
+    } catch (error) {
+        console.error("Error en POST /pedidos:", error);
+        res.status(500).json({ error: "No fue posible crear el pedido." });
     }
 });
 
@@ -70,57 +310,43 @@ app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
         return;
     }
 
-    let client: PoolClient | undefined;
     try {
-        client = await pool.connect();
-        await client.query("BEGIN");
-        const productResult = await client.query(
-            "SELECT id_producto, nombre, precio, stock FROM productos WHERE id_producto = $1 FOR UPDATE",
-            [order.productId]
-        );
-
-        if (productResult.rowCount === 0) {
-            await client.query("ROLLBACK");
+        const result = await createOrder(order.email, [
+            { productId: order.productId, quantity: order.quantity },
+        ]);
+        if (result.status === 404) {
             res.status(404).json({ error: "El producto seleccionado no existe." });
             return;
         }
-
-        const product = productResult.rows[0];
-        if (product.stock < order.quantity) {
-            await client.query("ROLLBACK");
+        if (result.status === 409) {
             res.status(409).json({ error: "No hay stock suficiente para esa cantidad." });
             return;
         }
 
-        const orderResult = await client.query(
-            `INSERT INTO pedidos (email, id_producto, cantidad, precio_unitario)
-             VALUES ($1, $2, $3, $4)
-             RETURNING id_pedido, email, id_producto, cantidad, precio_unitario, created_at`,
-            [order.email, order.productId, order.quantity, product.precio]
-        );
-        await client.query(
-            "UPDATE productos SET stock = stock - $1 WHERE id_producto = $2",
-            [order.quantity, order.productId]
-        );
-        await client.query("COMMIT");
+        const detail = result.order.items[0];
+        if (!detail) {
+            throw new Error("El pedido creado no contiene su detalle.");
+        }
 
         res.status(201).json({
             message: "Pedido creado correctamente.",
-            order: orderResult.rows[0],
+            order: {
+                id_pedido: result.order.id_pedido,
+                email: result.order.email,
+                id_producto: detail.id_producto,
+                cantidad: detail.cantidad,
+                precio_unitario: detail.precio_unitario,
+                created_at: result.order.created_at,
+            },
         });
     } catch (error) {
-        if (client) {
-            try {
-                await client.query("ROLLBACK");
-            } catch (rollbackError) {
-                console.error("Error al revertir POST /pedido:", rollbackError);
-            }
-        }
         console.error("Error en POST /pedido:", error);
         res.status(500).json({ error: "No fue posible crear el pedido." });
-    } finally {
-        client?.release();
     }
+});
+
+app.get(/.*/, (_req: Request, res: Response): void => {
+    res.sendFile(path.join(rootPath, "index.html"));
 });
 
 const handleErrors: ErrorRequestHandler = (error, _req, res, _next): void => {

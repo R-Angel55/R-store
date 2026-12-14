@@ -1,27 +1,28 @@
 # RStore
 
-RStore is a small electronics storefront built as a portfolio project. It serves a product catalog and lets customers submit orders for catalog products. Orders and stock updates are saved atomically in PostgreSQL.
+RStore is an electronics storefront portfolio project. The React storefront, Express API, and PostgreSQL database support browsing a searchable catalog, managing a persistent cart, and placing multi-product orders with stock updates saved atomically.
 
 ## Features
 
-- Browse products and available stock.
-- Submit an order with an email address, a catalog product, and a quantity.
-- Create products through the API.
-- Validate order and product data and reject orders that exceed available stock.
-- Start the web app and PostgreSQL together with Docker Compose.
+- Spanish storefront with product catalog, text search, category, price, and stock filters, and sorting.
+- Product detail pages with description, price, and available stock.
+- Shopping cart with editable quantities, stock limits, subtotal, and total; cart contents persist in `localStorage`.
+- Email checkout for multi-product orders, with order confirmation and stock-conflict feedback.
+- Product and order APIs with validation and transactional stock updates.
+- Multi-stage Docker build that serves the production frontend and API on one port.
 
-Shopping carts, customer authentication, and an administration panel are not part of this phase.
+Customer authentication and an administration panel are not part of this phase.
 
 ## Technology
 
-- Frontend: HTML, CSS, and browser JavaScript.
+- Frontend: React, TypeScript, React Router, Tailwind CSS, and Vite.
 - Server: Node.js, Express, and TypeScript.
 - Database: PostgreSQL.
 - Containers: Docker and Docker Compose.
 
 ## Architecture
 
-The browser loads static files from the Express server and calls its JSON API. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product row and records the order and stock change in one database transaction.
+In production, Express serves the Vite-built React single-page app and JSON API from the same origin and port. In development, Vite serves the frontend on port `5173` and proxies `/productos` and `/pedidos` to Express on port `3000`. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction.
 
 ## Requirements
 
@@ -40,6 +41,7 @@ Copy `.env.example` to `.env` for local development. The example values are for 
 | `DB_NAME` | Database name | `rstore` |
 | `DB_USER` | Database user | `rstore` |
 | `DB_PASSWORD` | Local database password | `rstore_local_only` |
+| `DB_HOST_PORT` | Host port published for PostgreSQL by Compose | `5433` |
 | `PORT` | Server port | `3000` |
 | `APP_PORT` | Host port exposed by Compose | `3000` |
 
@@ -53,7 +55,7 @@ From the repository root:
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000). PostgreSQL runs on port `5432`; Compose waits for its health check before starting the app. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
+Open [http://localhost:3000](http://localhost:3000) for the complete storefront. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The separate host port avoids conflicts with a local PostgreSQL service; the app connects to the container on port `5432`. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
 
 To stop the services, press `Ctrl+C`, then run:
 
@@ -79,7 +81,7 @@ docker compose up --build
    ```
 
 3. Copy `.env.example` to `.env`. Keep `DB_HOST=localhost` for a local PostgreSQL server and set the database credentials as needed.
-4. Install dependencies, run the tests/build, and start the server:
+4. Install dependencies, run the server tests (which compile TypeScript), and start the API:
 
    ```sh
    npm --prefix servidor ci
@@ -87,7 +89,22 @@ docker compose up --build
    npm --prefix servidor start
    ```
 
-5. Open [http://localhost:3000](http://localhost:3000).
+5. In a second terminal, install and start the frontend development server:
+
+   ```sh
+   npm --prefix frontend ci
+   npm --prefix frontend run dev
+   ```
+
+6. Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests to the Express server on port `3000`.
+
+## Frontend screens
+
+- `/` and `/catalogo`: searchable, filterable, sortable catalog.
+- `/producto/:id`: product description, price, stock, and add-to-cart control.
+- `/carrito`: editable cart quantities, item removal, subtotal, and total.
+- `/checkout`: email form, order summary, and order confirmation.
+- Unknown routes show the not-found page.
 
 ## API
 
@@ -101,6 +118,22 @@ Returns the catalog, ordered by product ID.
 curl http://localhost:3000/productos
 ```
 
+Optional query parameters:
+
+- `q`: case-insensitive substring search in the product name.
+- `categoria`: exact category.
+- `precioMin` and `precioMax`: inclusive price bounds.
+- `conStock`: `true` for products with stock, `false` for out-of-stock products.
+- `orden`: `precio-asc`, `precio-desc`, or `nombre`.
+
+For example:
+
+```sh
+curl "http://localhost:3000/productos?q=mouse&categoria=Accesorios&precioMin=10&precioMax=50&conStock=true&orden=precio-asc"
+```
+
+Invalid, repeated, or unknown filter parameters return `400 Bad Request`.
+
 Example response (`200 OK`):
 
 ```json
@@ -109,9 +142,20 @@ Example response (`200 OK`):
     "id_producto": 1,
     "nombre": "Laptop HP Pavilion",
     "precio": "899.99",
-    "stock": 15
+    "stock": 15,
+    "categoria": "Computadoras",
+    "descripcion": "Laptop versátil para trabajar, estudiar y disfrutar de contenido.",
+    "imagen_url": "https://placehold.co/600x400?text=Laptop+HP+Pavilion"
   }
 ]
+```
+
+### `GET /productos/:id`
+
+Returns one product with its metadata. A missing product returns `404 Not Found`; a malformed ID returns `400 Bad Request`.
+
+```sh
+curl http://localhost:3000/productos/1
 ```
 
 ### `POST /productos`
@@ -131,20 +175,23 @@ Example response (`201 Created`):
   "id_producto": 6,
   "nombre": "USB-C Hub",
   "precio": "39.99",
-  "stock": 12
+  "stock": 12,
+  "categoria": "General",
+  "descripcion": "",
+  "imagen_url": ""
 }
 ```
 
 Invalid input returns `400 Bad Request`; unexpected server/database errors return a generic `500` response without database details.
 
-### `POST /pedido`
+### `POST /pedidos`
 
-Creates an order for an existing product. The server validates the email, product ID, and positive integer quantity, checks stock, records the order, and decrements stock in one transaction.
+Creates an order containing one or more products. Repeated product IDs are combined before stock is checked. The server locks product rows in ID order, computes the total from database prices, records the order header and detail, and decrements all stock in one transaction.
 
 ```sh
-curl -X POST http://localhost:3000/pedido \
+curl -X POST http://localhost:3000/pedidos \
   -H "Content-Type: application/json" \
-  -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
+  -d '{"email":"buyer@example.com","items":[{"productId":1,"quantity":2},{"productId":2,"quantity":3}]}'
 ```
 
 Example response (`201 Created`):
@@ -153,25 +200,66 @@ Example response (`201 Created`):
 {
   "message": "Pedido creado correctamente.",
   "order": {
-    "id_pedido": 1,
+    "id_pedido": 8,
     "email": "buyer@example.com",
-    "id_producto": 1,
-    "cantidad": 2,
-    "precio_unitario": "899.99",
-    "created_at": "2026-01-01T12:00:00.000Z"
+    "total": "1936.48",
+    "created_at": "2026-12-13T12:00:00.000Z",
+    "items": [
+      {
+        "id_detalle": 12,
+        "id_producto": 1,
+        "cantidad": 2,
+        "precio_unitario": "899.99"
+      },
+      {
+        "id_detalle": 13,
+        "id_producto": 2,
+        "cantidad": 3,
+        "precio_unitario": "45.50"
+      }
+    ]
   }
 }
 ```
 
-Invalid fields return `400 Bad Request`, a missing product returns `404 Not Found`, and insufficient stock returns `409 Conflict`. Database errors return a generic `500` response.
+Invalid fields return `400 Bad Request`, a missing product returns `404 Not Found`, and insufficient stock returns `409 Conflict` with the failing product ID, name, available stock, and requested quantity. Database errors return a generic `500` response.
+
+### `POST /pedido` (backward compatible)
+
+Accepts the original single-product request and response shape. It stores the order in the new header/detail tables.
+
+```sh
+curl -X POST http://localhost:3000/pedido \
+  -H "Content-Type: application/json" \
+  -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
+```
+
+Returns `201 Created` with the created order. Invalid input returns `400`, an unknown product returns `404`, and insufficient stock returns `409`.
+
+## Screenshots
+
+<!-- TODO: Add screenshots of the catalog, product detail, cart, and checkout. -->
 
 ## Project structure
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── db/
 │   ├── schema.sql
 │   └── seed.sql
+├── frontend/
+│   ├── src/
+│   │   ├── context/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── package-lock.json
+│   ├── package.json
+│   └── vite.config.ts
 ├── servidor/
 │   ├── index.ts
 │   ├── validation.ts
@@ -181,11 +269,6 @@ Invalid fields return `400 Bad Request`, a missing product returns `404 Not Foun
 ├── complements/          # Local-only notes and verification artifacts (git-ignored)
 ├── Dockerfile
 ├── docker-compose.yml
-├── index.html
-├── script.js
-└── styles.css
+├── .dockerignore
+└── DEPLOY_RAILWAY.md
 ```
-
-## Screenshots
-
-_Add application screenshots here._

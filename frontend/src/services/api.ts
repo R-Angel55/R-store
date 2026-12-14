@@ -1,0 +1,162 @@
+import type { ItemCarrito, Pedido, Producto } from '../types'
+
+type ProductoResponse = Omit<Producto, 'precio'> & { precio: string | number }
+type DetallePedidoResponse = Omit<Pedido['items'][number], 'precio_unitario'> & {
+  precio_unitario: string | number
+}
+type PedidoResponse = Omit<Pedido, 'total' | 'items'> & {
+  total: string | number
+  items: DetallePedidoResponse[]
+}
+
+export type ProductSortOrder = 'precio-asc' | 'precio-desc' | 'nombre'
+
+export interface ProductFilters {
+  q?: string
+  categoria?: string
+  precioMin?: string
+  precioMax?: string
+  conStock?: boolean
+  orden?: ProductSortOrder
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly productName?: string
+
+  constructor(message: string, status: number, productName?: string) {
+    super(message)
+    this.status = status
+    this.productName = productName
+    this.name = 'ApiError'
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isProductoResponse(value: unknown): value is ProductoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_producto === 'number' &&
+    Number.isInteger(value.id_producto) &&
+    typeof value.nombre === 'string' &&
+    (typeof value.precio === 'string' || typeof value.precio === 'number') &&
+    Number.isFinite(Number(value.precio)) &&
+    typeof value.stock === 'number' &&
+    Number.isInteger(value.stock) &&
+    typeof value.categoria === 'string' &&
+    typeof value.descripcion === 'string' &&
+    typeof value.imagen_url === 'string'
+  )
+}
+
+function toProducto(product: ProductoResponse): Producto {
+  return {
+    id_producto: product.id_producto,
+    nombre: product.nombre,
+    precio: String(product.precio),
+    stock: product.stock,
+    categoria: product.categoria,
+    descripcion: product.descripcion,
+    imagen_url: product.imagen_url,
+  }
+}
+
+function isDetallePedidoResponse(value: unknown): value is DetallePedidoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_detalle === 'number' &&
+    typeof value.id_producto === 'number' &&
+    typeof value.cantidad === 'number' &&
+    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number')
+  )
+}
+
+function isPedidoResponse(value: unknown): value is PedidoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_pedido === 'number' &&
+    typeof value.email === 'string' &&
+    (typeof value.total === 'string' || typeof value.total === 'number') &&
+    typeof value.created_at === 'string' &&
+    Array.isArray(value.items) &&
+    value.items.every(isDetallePedidoResponse)
+  )
+}
+
+async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
+  const response = await fetch(path, init)
+  const body: unknown = await response.json()
+
+  if (!response.ok) {
+    const message = isRecord(body) && typeof body.error === 'string'
+      ? body.error
+      : `La solicitud falló (${response.status}).`
+    const product = isRecord(body) && isRecord(body.product) ? body.product : null
+    const productName = product && typeof product.nombre === 'string' ? product.nombre : undefined
+    throw new ApiError(message, response.status, productName)
+  }
+
+  return body
+}
+
+export async function getProducts(
+  filters: ProductFilters = {},
+  signal?: AbortSignal,
+): Promise<Producto[]> {
+  const params = new URLSearchParams()
+  if (filters.q?.trim()) params.set('q', filters.q.trim())
+  if (filters.categoria) params.set('categoria', filters.categoria)
+  if (filters.precioMin) params.set('precioMin', filters.precioMin)
+  if (filters.precioMax) params.set('precioMax', filters.precioMax)
+  if (filters.conStock !== undefined) params.set('conStock', String(filters.conStock))
+  if (filters.orden) params.set('orden', filters.orden)
+
+  const query = params.toString()
+  const path = query ? `/productos?${query}` : '/productos'
+  const body = await requestJson(path, signal ? { signal } : undefined)
+  if (!Array.isArray(body) || !body.every(isProductoResponse)) {
+    throw new Error('La API devolvió un catálogo con formato inválido.')
+  }
+
+  return body.map(toProducto)
+}
+
+export async function getProduct(id: number, signal?: AbortSignal): Promise<Producto> {
+  const body = await requestJson(`/productos/${id}`, signal ? { signal } : undefined)
+  if (!isProductoResponse(body)) {
+    throw new Error('La API devolvió un producto con formato inválido.')
+  }
+
+  return toProducto(body)
+}
+
+export async function createOrder(input: {
+  email: string
+  items: ItemCarrito[]
+}): Promise<Pedido> {
+  const body = await requestJson('/pedidos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+
+  if (!isRecord(body) || !isPedidoResponse(body.order)) {
+    throw new Error('La API devolvió un pedido con formato inválido.')
+  }
+
+  return {
+    id_pedido: body.order.id_pedido,
+    email: body.order.email,
+    total: String(body.order.total),
+    created_at: body.order.created_at,
+    items: body.order.items.map((item) => ({
+      id_detalle: item.id_detalle,
+      id_producto: item.id_producto,
+      cantidad: item.cantidad,
+      precio_unitario: String(item.precio_unitario),
+    })),
+  }
+}
