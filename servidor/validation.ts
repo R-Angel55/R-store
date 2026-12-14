@@ -10,6 +10,16 @@ export interface OrderInput {
     quantity: number;
 }
 
+export interface OrderItemInput {
+    productId: number;
+    quantity: number;
+}
+
+export interface MultiOrderInput {
+    email: string;
+    items: OrderItemInput[];
+}
+
 export type ProductSortOrder = "precio-asc" | "precio-desc" | "nombre";
 
 function isProductSortOrder(value: string): value is ProductSortOrder {
@@ -143,16 +153,24 @@ export function parseProductInput(value: unknown): ProductInput | null {
     return { nombre, precio, stock };
 }
 
-export function parseOrderInput(value: unknown): OrderInput | null {
+function parseOrderEmail(value: unknown): string | null {
+    if (
+        typeof value !== "string" ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ||
+        value.trim().length > 254
+    ) {
+        return null;
+    }
+    return value.trim();
+}
+
+function parseOrderItem(value: unknown): OrderItemInput | null {
     if (!isRecord(value)) {
         return null;
     }
 
-    const email = typeof value.email === "string" ? value.email.trim() : "";
     const { productId, quantity } = value;
     if (
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        email.length > 254 ||
         typeof productId !== "number" ||
         !Number.isInteger(productId) ||
         productId <= 0 ||
@@ -165,5 +183,44 @@ export function parseOrderInput(value: unknown): OrderInput | null {
         return null;
     }
 
-    return { email, productId, quantity };
+    return { productId, quantity };
+}
+
+export function parseOrderInput(value: unknown): OrderInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const email = parseOrderEmail(value.email);
+    const item = parseOrderItem(value);
+    return email && item ? { email, ...item } : null;
+}
+
+export function parseMultiOrderInput(value: unknown): MultiOrderInput | null {
+    if (!isRecord(value) || !Array.isArray(value.items) || value.items.length === 0) {
+        return null;
+    }
+
+    const email = parseOrderEmail(value.email);
+    if (!email) {
+        return null;
+    }
+
+    const quantities = new Map<number, number>();
+    for (const rawItem of value.items) {
+        const item = parseOrderItem(rawItem);
+        if (!item) {
+            return null;
+        }
+
+        const combinedQuantity = (quantities.get(item.productId) || 0) + item.quantity;
+        if (combinedQuantity > 2_147_483_647) {
+            return null;
+        }
+        quantities.set(item.productId, combinedQuantity);
+    }
+
+    const items = Array.from(quantities, ([productId, quantity]) => ({ productId, quantity }))
+        .sort((left, right) => left.productId - right.productId);
+    return { email, items };
 }

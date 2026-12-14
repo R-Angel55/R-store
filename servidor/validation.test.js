@@ -5,6 +5,7 @@ const {
     parseProductFilters,
     parseProductId,
     parseProductInput,
+    parseMultiOrderInput,
 } = require("./dist/validation.js");
 
 describe("product filter validation", () => {
@@ -64,6 +65,44 @@ describe("product input validation", () => {
 });
 
 describe("order input validation", () => {
+    it("validates and merges repeated products in a multi-product order", () => {
+        assert.deepEqual(
+            parseMultiOrderInput({
+                email: " buyer@example.com ",
+                items: [
+                    { productId: 8, quantity: 2 },
+                    { productId: 3, quantity: 1 },
+                    { productId: 8, quantity: 4 },
+                ],
+            }),
+            {
+                email: "buyer@example.com",
+                items: [
+                    { productId: 3, quantity: 1 },
+                    { productId: 8, quantity: 6 },
+                ],
+            },
+        );
+    });
+
+    it("rejects empty or invalid multi-product order items and quantity overflow", () => {
+        assert.equal(parseMultiOrderInput({ email: "buyer@example.com", items: [] }), null);
+        assert.equal(
+            parseMultiOrderInput({ email: "buyer@example.com", items: [{ productId: 1, quantity: 0 }] }),
+            null,
+        );
+        assert.equal(
+            parseMultiOrderInput({
+                email: "buyer@example.com",
+                items: [
+                    { productId: 1, quantity: 2_147_483_647 },
+                    { productId: 1, quantity: 1 },
+                ],
+            }),
+            null,
+        );
+    });
+
     it("trims and accepts a valid order", () => {
         assert.deepEqual(
             parseOrderInput({ email: " buyer@example.com ", productId: 2, quantity: 3 }),
