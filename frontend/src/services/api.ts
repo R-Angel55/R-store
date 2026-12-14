@@ -9,6 +9,17 @@ type PedidoResponse = Omit<Pedido, 'total' | 'items'> & {
   items: DetallePedidoResponse[]
 }
 
+export type ProductSortOrder = 'precio-asc' | 'precio-desc' | 'nombre'
+
+export interface ProductFilters {
+  q?: string
+  categoria?: string
+  precioMin?: string
+  precioMax?: string
+  conStock?: boolean
+  orden?: ProductSortOrder
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -65,8 +76,21 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   return body
 }
 
-export async function getProducts(signal?: AbortSignal): Promise<Producto[]> {
-  const body = await requestJson('/productos', signal ? { signal } : undefined)
+export async function getProducts(
+  filters: ProductFilters = {},
+  signal?: AbortSignal,
+): Promise<Producto[]> {
+  const params = new URLSearchParams()
+  if (filters.q?.trim()) params.set('q', filters.q.trim())
+  if (filters.categoria) params.set('categoria', filters.categoria)
+  if (filters.precioMin) params.set('precioMin', filters.precioMin)
+  if (filters.precioMax) params.set('precioMax', filters.precioMax)
+  if (filters.conStock !== undefined) params.set('conStock', String(filters.conStock))
+  if (filters.orden) params.set('orden', filters.orden)
+
+  const query = params.toString()
+  const path = query ? `/productos?${query}` : '/productos'
+  const body = await requestJson(path, signal ? { signal } : undefined)
   if (!Array.isArray(body) || !body.every(isProductoResponse)) {
     throw new Error('La API devolvió un catálogo con formato inválido.')
   }

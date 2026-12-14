@@ -167,14 +167,14 @@ Example response (`201 Created`):
 
 Invalid input returns `400 Bad Request`; unexpected server/database errors return a generic `500` response without database details.
 
-### `POST /pedido`
+### `POST /pedidos`
 
-Creates an order for an existing product. The server validates the email, product ID, and positive integer quantity, checks stock, records the order, and decrements stock in one transaction.
+Creates an order containing one or more products. Repeated product IDs are combined before stock is checked. The server locks product rows in ID order, computes the total from database prices, records the order header and detail, and decrements all stock in one transaction.
 
 ```sh
-curl -X POST http://localhost:3000/pedido \
+curl -X POST http://localhost:3000/pedidos \
   -H "Content-Type: application/json" \
-  -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
+  -d '{"email":"buyer@example.com","items":[{"productId":1,"quantity":2},{"productId":2,"quantity":3}]}'
 ```
 
 Example response (`201 Created`):
@@ -183,17 +183,39 @@ Example response (`201 Created`):
 {
   "message": "Pedido creado correctamente.",
   "order": {
-    "id_pedido": 1,
+    "id_pedido": 8,
     "email": "buyer@example.com",
-    "id_producto": 1,
-    "cantidad": 2,
-    "precio_unitario": "899.99",
-    "created_at": "2026-01-01T12:00:00.000Z"
+    "total": "1936.48",
+    "created_at": "2026-12-13T12:00:00.000Z",
+    "items": [
+      {
+        "id_detalle": 12,
+        "id_producto": 1,
+        "cantidad": 2,
+        "precio_unitario": "899.99"
+      },
+      {
+        "id_detalle": 13,
+        "id_producto": 2,
+        "cantidad": 3,
+        "precio_unitario": "45.50"
+      }
+    ]
   }
 }
 ```
 
-Invalid fields return `400 Bad Request`, a missing product returns `404 Not Found`, and insufficient stock returns `409 Conflict`. Database errors return a generic `500` response.
+Invalid fields return `400 Bad Request`, a missing product returns `404 Not Found`, and insufficient stock returns `409 Conflict` with the failing product ID, name, available stock, and requested quantity. Database errors return a generic `500` response.
+
+### `POST /pedido` (backward compatible)
+
+Accepts the original single-product request and response shape. It stores the order in the new header/detail tables.
+
+```sh
+curl -X POST http://localhost:3000/pedido \
+  -H "Content-Type: application/json" \
+  -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
+```
 
 ## Project structure
 
@@ -215,7 +237,3 @@ Invalid fields return `400 Bad Request`, a missing product returns `404 Not Foun
 ├── script.js
 └── styles.css
 ```
-
-## Screenshots
-
-_Add application screenshots here._
