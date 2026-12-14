@@ -1,16 +1,15 @@
 # RStore
 
-RStore is a small electronics storefront built as a portfolio project. It serves a product catalog and lets customers submit orders for catalog products. Orders and stock updates are saved atomically in PostgreSQL.
+RStore is an electronics storefront portfolio project. The React storefront, Express API, and PostgreSQL database support browsing a searchable catalog, managing a persistent cart, and placing multi-product orders with stock updates saved atomically.
 
 ## Features
 
-- Browse, search, filter, and sort products in the Spanish React storefront.
-- View product details and current stock.
-- Maintain a shopping cart with editable quantities, local storage persistence, and stock limits.
-- Submit a multi-product order with an email address and review the order confirmation.
-- Create products through the API.
-- Validate order and product data and reject orders that exceed available stock.
-- Start the web app and PostgreSQL together with Docker Compose.
+- Spanish storefront with product catalog, text search, category, price, and stock filters, and sorting.
+- Product detail pages with description, price, and available stock.
+- Shopping cart with editable quantities, stock limits, subtotal, and total; cart contents persist in `localStorage`.
+- Email checkout for multi-product orders, with order confirmation and stock-conflict feedback.
+- Product and order APIs with validation and transactional stock updates.
+- Multi-stage Docker build that serves the production frontend and API on one port.
 
 Customer authentication and an administration panel are not part of this phase.
 
@@ -23,7 +22,7 @@ Customer authentication and an administration panel are not part of this phase.
 
 ## Architecture
 
-The Spanish React single-page app runs on Vite and sends `/productos` and `/pedidos` requests through its development proxy to the Express JSON API. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction.
+In production, Express serves the Vite-built React single-page app and JSON API from the same origin and port. In development, Vite serves the frontend on port `5173` and proxies `/productos` and `/pedidos` to Express on port `3000`. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction.
 
 ## Requirements
 
@@ -42,6 +41,7 @@ Copy `.env.example` to `.env` for local development. The example values are for 
 | `DB_NAME` | Database name | `rstore` |
 | `DB_USER` | Database user | `rstore` |
 | `DB_PASSWORD` | Local database password | `rstore_local_only` |
+| `DB_HOST_PORT` | Host port published for PostgreSQL by Compose | `5433` |
 | `PORT` | Server port | `3000` |
 | `APP_PORT` | Host port exposed by Compose | `3000` |
 
@@ -55,16 +55,7 @@ From the repository root:
 docker compose up --build
 ```
 
-Compose starts the Express API on port `3000` and PostgreSQL on port `5432`; it waits for the database health check before starting the API. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
-
-In a second terminal, start the React frontend:
-
-```sh
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173) for the storefront. Vite proxies API requests to `http://localhost:3000`.
+Open [http://localhost:3000](http://localhost:3000) for the complete storefront. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The separate host port avoids conflicts with a local PostgreSQL service; the app connects to the container on port `5432`. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
 
 To stop the services, press `Ctrl+C`, then run:
 
@@ -90,7 +81,7 @@ docker compose up --build
    ```
 
 3. Copy `.env.example` to `.env`. Keep `DB_HOST=localhost` for a local PostgreSQL server and set the database credentials as needed.
-4. Install dependencies, run the tests/build, and start the server:
+4. Install dependencies, run the server tests (which compile TypeScript), and start the API:
 
    ```sh
    npm --prefix servidor ci
@@ -98,14 +89,22 @@ docker compose up --build
    npm --prefix servidor start
    ```
 
-5. In another terminal, install and start the frontend:
+5. In a second terminal, install and start the frontend development server:
 
    ```sh
    npm --prefix frontend ci
    npm --prefix frontend run dev
    ```
 
-6. Open [http://localhost:5173](http://localhost:5173).
+6. Open [http://localhost:5173](http://localhost:5173). Vite proxies API requests to the Express server on port `3000`.
+
+## Frontend screens
+
+- `/` and `/catalogo`: searchable, filterable, sortable catalog.
+- `/producto/:id`: product description, price, stock, and add-to-cart control.
+- `/carrito`: editable cart quantities, item removal, subtotal, and total.
+- `/checkout`: email form, order summary, and order confirmation.
+- Unknown routes show the not-found page.
 
 ## API
 
@@ -235,10 +234,19 @@ curl -X POST http://localhost:3000/pedido \
   -d '{"email":"buyer@example.com","productId":1,"quantity":2}'
 ```
 
+Returns `201 Created` with the created order. Invalid input returns `400`, an unknown product returns `404`, and insufficient stock returns `409`.
+
+## Screenshots
+
+<!-- TODO: Add screenshots of the catalog, product detail, cart, and checkout. -->
+
 ## Project structure
 
 ```text
 .
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── db/
 │   ├── schema.sql
 │   └── seed.sql
@@ -249,6 +257,7 @@ curl -X POST http://localhost:3000/pedido \
 │   │   ├── services/
 │   │   ├── App.tsx
 │   │   └── main.tsx
+│   ├── package-lock.json
 │   ├── package.json
 │   └── vite.config.ts
 ├── servidor/
@@ -260,6 +269,7 @@ curl -X POST http://localhost:3000/pedido \
 ├── complements/          # Local-only notes and verification artifacts (git-ignored)
 ├── Dockerfile
 ├── docker-compose.yml
+├── .dockerignore
 ├── index.html
 ├── script.js
 └── styles.css

@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: ${DB_USER:-rstore}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-rstore_local_only}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro

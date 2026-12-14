@@ -349,6 +349,10 @@ app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
     }
 });
 
+app.get(/.*/, (_req: Request, res: Response): void => {
+    res.sendFile(path.join(rootPath, "index.html"));
+});
+
 const handleErrors: ErrorRequestHandler = (error, _req, res, _next): void => {
     if (
         typeof error === "object" &&
