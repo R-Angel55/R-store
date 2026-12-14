@@ -20,6 +20,16 @@ export interface ProductFilters {
   orden?: ProductSortOrder
 }
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+    this.name = 'ApiError'
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -38,6 +48,18 @@ function isProductoResponse(value: unknown): value is ProductoResponse {
     typeof value.descripcion === 'string' &&
     typeof value.imagen_url === 'string'
   )
+}
+
+function toProducto(product: ProductoResponse): Producto {
+  return {
+    id_producto: product.id_producto,
+    nombre: product.nombre,
+    precio: String(product.precio),
+    stock: product.stock,
+    categoria: product.categoria,
+    descripcion: product.descripcion,
+    imagen_url: product.imagen_url,
+  }
 }
 
 function isDetallePedidoResponse(value: unknown): value is DetallePedidoResponse {
@@ -70,7 +92,7 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
     const message = isRecord(body) && typeof body.error === 'string'
       ? body.error
       : `La solicitud falló (${response.status}).`
-    throw new Error(message)
+    throw new ApiError(message, response.status)
   }
 
   return body
@@ -95,15 +117,16 @@ export async function getProducts(
     throw new Error('La API devolvió un catálogo con formato inválido.')
   }
 
-  return body.map((product) => ({
-    id_producto: product.id_producto,
-    nombre: product.nombre,
-    precio: String(product.precio),
-    stock: product.stock,
-    categoria: product.categoria,
-    descripcion: product.descripcion,
-    imagen_url: product.imagen_url,
-  }))
+  return body.map(toProducto)
+}
+
+export async function getProduct(id: number, signal?: AbortSignal): Promise<Producto> {
+  const body = await requestJson(`/productos/${id}`, signal ? { signal } : undefined)
+  if (!isProductoResponse(body)) {
+    throw new Error('La API devolvió un producto con formato inválido.')
+  }
+
+  return toProducto(body)
 }
 
 export async function createOrder(input: {

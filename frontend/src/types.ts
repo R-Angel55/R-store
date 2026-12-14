@@ -13,6 +13,11 @@ export interface ItemCarrito {
   quantity: number
 }
 
+export interface CartEntry {
+  product: Producto
+  quantity: number
+}
+
 export interface DetallePedido {
   id_detalle: number
   id_producto: number

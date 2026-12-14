@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes } from 'react-router-dom'
+import { useCart } from './context/useCart'
+import CartPage from './pages/CartPage'
+import ProductDetailPage from './pages/ProductDetailPage'
 import { getProducts, type ProductFilters, type ProductSortOrder } from './services/api'
 import type { Producto } from './types'
 
@@ -21,10 +24,11 @@ function CatalogPage() {
   const [maximumPrice, setMaximumPrice] = useState('')
   const [inStockOnly, setInStockOnly] = useState(false)
   const [sortOrder, setSortOrder] = useState<ProductSortOrder | ''>('')
-  const [cartNotice, setCartNotice] = useState<string | null>(null)
+  const [cartNotice, setCartNotice] = useState<{ message: string; error: boolean } | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [result, setResult] = useState<{ requestKey: string; products: Producto[] } | null>(null)
   const [failure, setFailure] = useState<{ requestKey: string; message: string } | null>(null)
+  const { addItem, items } = useCart()
 
   const filters = useMemo<ProductFilters>(() => ({
     q: debouncedSearch,
@@ -79,7 +83,13 @@ function CatalogPage() {
   }
 
   function handleAddToCart(product: Producto) {
-    setCartNotice(`${product.nombre}: la opción de agregar al carrito estará disponible pronto.`)
+    const added = addItem(product)
+    setCartNotice({
+      message: added
+        ? `${product.nombre} se agregó al carrito.`
+        : 'No se puede superar el stock disponible.',
+      error: !added,
+    })
   }
 
   return (
@@ -206,8 +216,15 @@ function CatalogPage() {
       </section>
 
       {cartNotice && (
-        <p className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900" role="status">
-          {cartNotice}
+        <p
+          className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
+            cartNotice.error
+              ? 'border-red-200 bg-red-50 text-red-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+          role="status"
+        >
+          {cartNotice.message}
         </p>
       )}
 
@@ -251,56 +268,71 @@ function CatalogPage() {
             {products.length} {products.length === 1 ? 'producto' : 'productos'}
           </p>
           <section aria-label="Catálogo de productos" className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {products.map((product) => (
-              <article
-                className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
-                key={product.id_producto}
-              >
-                {product.imagen_url ? (
-                  <img
-                    alt={product.nombre}
-                    className="aspect-[16/10] w-full bg-slate-100 object-cover"
-                    loading="lazy"
-                    src={product.imagen_url}
-                  />
-                ) : (
-                  <div
-                    aria-label={`Imagen no disponible para ${product.nombre}`}
-                    className="grid aspect-[16/10] w-full place-items-center bg-slate-100 text-sm text-slate-500"
-                    role="img"
+            {products.map((product) => {
+              const inCartQuantity = items.find((item) => item.product.id_producto === product.id_producto)?.quantity ?? 0
+              const canAdd = product.stock > inCartQuantity
+
+              return (
+                <article
+                  className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+                  key={product.id_producto}
+                >
+                  <Link
+                    aria-label={`Ver detalle de ${product.nombre}`}
+                    className="block"
+                    to={`/producto/${product.id_producto}`}
                   >
-                    Imagen no disponible
-                  </div>
-                )}
-                <div className="flex flex-1 flex-col p-6">
-                  <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-                    {product.categoria}
-                  </p>
-                  <h2 className="mt-2 text-xl font-semibold text-slate-950">{product.nombre}</h2>
-                  <p className="mt-2 min-h-12 text-sm leading-6 text-slate-600">
-                    {product.descripcion}
-                  </p>
-                  <div className="mt-auto">
-                    <div className="mt-5 flex items-center justify-between gap-4">
-                      <p className="text-lg font-bold text-slate-950">
-                        {currency.format(Number(product.precio))}
-                      </p>
-                      <p className="text-sm text-slate-500">
-                        {product.stock > 0 ? `${product.stock} disponibles` : 'Agotado'}
-                      </p>
+                    {product.imagen_url ? (
+                      <img
+                        alt={product.nombre}
+                        className="aspect-[16/10] w-full bg-slate-100 object-cover"
+                        loading="lazy"
+                        src={product.imagen_url}
+                      />
+                    ) : (
+                      <div
+                        aria-label={`Imagen no disponible para ${product.nombre}`}
+                        className="grid aspect-[16/10] w-full place-items-center bg-slate-100 text-sm text-slate-500"
+                        role="img"
+                      >
+                        Imagen no disponible
+                      </div>
+                    )}
+                  </Link>
+                  <div className="flex flex-1 flex-col p-6">
+                    <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                      {product.categoria}
+                    </p>
+                    <h2 className="mt-2 text-xl font-semibold text-slate-950">
+                      <Link className="hover:text-indigo-700" to={`/producto/${product.id_producto}`}>
+                        {product.nombre}
+                      </Link>
+                    </h2>
+                    <p className="mt-2 min-h-12 text-sm leading-6 text-slate-600">
+                      {product.descripcion}
+                    </p>
+                    <div className="mt-auto">
+                      <div className="mt-5 flex items-center justify-between gap-4">
+                        <p className="text-lg font-bold text-slate-950">
+                          {currency.format(Number(product.precio))}
+                        </p>
+                        <p className="text-sm text-slate-500">
+                          {product.stock > 0 ? `${product.stock} disponibles` : 'Agotado'}
+                        </p>
+                      </div>
+                      <button
+                        className="mt-5 w-full rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-800 focus:outline-none focus:ring-4 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:bg-slate-300"
+                        disabled={!canAdd}
+                        onClick={() => handleAddToCart(product)}
+                        type="button"
+                      >
+                        {canAdd ? 'Agregar al carrito' : 'Stock máximo en el carrito'}
+                      </button>
                     </div>
-                    <button
-                      className="mt-5 w-full rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-800 focus:outline-none focus:ring-4 focus:ring-indigo-200 disabled:cursor-not-allowed disabled:bg-slate-300"
-                      disabled={product.stock === 0}
-                      onClick={() => handleAddToCart(product)}
-                      type="button"
-                    >
-                      {product.stock > 0 ? 'Agregar al carrito' : 'Sin stock'}
-                    </button>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              )
+            })}
           </section>
         </>
       )}
@@ -320,18 +352,20 @@ function NotFoundPage() {
 }
 
 function App() {
+  const { itemCount } = useCart()
+
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-6 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:gap-6 sm:px-8">
           <Link className="flex items-center gap-3 text-xl font-bold tracking-tight text-slate-950" to="/">
             <span className="grid size-10 place-items-center rounded-xl bg-indigo-700 text-white">R</span>
             RStore
           </Link>
-          <nav aria-label="Navegación principal" className="flex items-center gap-2">
+          <nav aria-label="Navegación principal" className="flex items-center gap-1 sm:gap-2">
             <NavLink
               className={({ isActive }) =>
-                `rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                `rounded-lg px-2 py-2 text-xs font-semibold transition sm:px-4 sm:text-sm ${
                   isActive ? 'bg-indigo-50 text-indigo-800' : 'text-slate-600 hover:bg-slate-100'
                 }`
               }
@@ -342,13 +376,38 @@ function App() {
             </NavLink>
             <NavLink
               className={({ isActive }) =>
-                `rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                `rounded-lg px-2 py-2 text-xs font-semibold transition sm:px-4 sm:text-sm ${
                   isActive ? 'bg-indigo-50 text-indigo-800' : 'text-slate-600 hover:bg-slate-100'
                 }`
               }
               to="/catalogo"
             >
               Productos
+            </NavLink>
+            <NavLink
+              aria-label={`Carrito, ${itemCount} ${itemCount === 1 ? 'producto' : 'productos'}`}
+              className={({ isActive }) =>
+                `relative flex items-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold transition sm:gap-2 sm:px-4 sm:text-sm ${
+                  isActive ? 'bg-indigo-50 text-indigo-800' : 'text-slate-600 hover:bg-slate-100'
+                }`
+              }
+              to="/carrito"
+            >
+              <svg aria-hidden="true" className="size-5" fill="none" viewBox="0 0 24 24">
+                <path
+                  d="M3 4h2l2.2 11.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 1.9-1.4L22 8H6"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                />
+                <circle cx="10" cy="20" r="1" fill="currentColor" />
+                <circle cx="18" cy="20" r="1" fill="currentColor" />
+              </svg>
+              <span className="hidden sm:inline">Carrito</span>
+              <span className="min-w-5 rounded-full bg-indigo-700 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">
+                {itemCount}
+              </span>
             </NavLink>
           </nav>
         </div>
@@ -357,6 +416,8 @@ function App() {
       <Routes>
         <Route element={<CatalogPage />} path="/" />
         <Route element={<CatalogPage />} path="/catalogo" />
+        <Route element={<ProductDetailPage />} path="/producto/:id" />
+        <Route element={<CartPage />} path="/carrito" />
         <Route element={<NotFoundPage />} path="*" />
       </Routes>
     </div>
