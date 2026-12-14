@@ -1,0 +1,111 @@
+import type { ItemCarrito, Pedido, Producto } from '../types'
+
+type ProductoResponse = Omit<Producto, 'precio'> & { precio: string | number }
+type DetallePedidoResponse = Omit<Pedido['items'][number], 'precio_unitario'> & {
+  precio_unitario: string | number
+}
+type PedidoResponse = Omit<Pedido, 'total' | 'items'> & {
+  total: string | number
+  items: DetallePedidoResponse[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isProductoResponse(value: unknown): value is ProductoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_producto === 'number' &&
+    Number.isInteger(value.id_producto) &&
+    typeof value.nombre === 'string' &&
+    (typeof value.precio === 'string' || typeof value.precio === 'number') &&
+    Number.isFinite(Number(value.precio)) &&
+    typeof value.stock === 'number' &&
+    Number.isInteger(value.stock) &&
+    typeof value.categoria === 'string' &&
+    typeof value.descripcion === 'string' &&
+    typeof value.imagen_url === 'string'
+  )
+}
+
+function isDetallePedidoResponse(value: unknown): value is DetallePedidoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_detalle === 'number' &&
+    typeof value.id_producto === 'number' &&
+    typeof value.cantidad === 'number' &&
+    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number')
+  )
+}
+
+function isPedidoResponse(value: unknown): value is PedidoResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_pedido === 'number' &&
+    typeof value.email === 'string' &&
+    (typeof value.total === 'string' || typeof value.total === 'number') &&
+    typeof value.created_at === 'string' &&
+    Array.isArray(value.items) &&
+    value.items.every(isDetallePedidoResponse)
+  )
+}
+
+async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
+  const response = await fetch(path, init)
+  const body: unknown = await response.json()
+
+  if (!response.ok) {
+    const message = isRecord(body) && typeof body.error === 'string'
+      ? body.error
+      : `La solicitud falló (${response.status}).`
+    throw new Error(message)
+  }
+
+  return body
+}
+
+export async function getProducts(signal?: AbortSignal): Promise<Producto[]> {
+  const body = await requestJson('/productos', signal ? { signal } : undefined)
+  if (!Array.isArray(body) || !body.every(isProductoResponse)) {
+    throw new Error('La API devolvió un catálogo con formato inválido.')
+  }
+
+  return body.map((product) => ({
+    id_producto: product.id_producto,
+    nombre: product.nombre,
+    precio: String(product.precio),
+    stock: product.stock,
+    categoria: product.categoria,
+    descripcion: product.descripcion,
+    imagen_url: product.imagen_url,
+  }))
+}
+
+export async function createOrder(input: {
+  email: string
+  items: ItemCarrito[]
+}): Promise<Pedido> {
+  const body = await requestJson('/pedidos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+
+  if (!isRecord(body) || !isPedidoResponse(body.order)) {
+    throw new Error('La API devolvió un pedido con formato inválido.')
+  }
+
+  return {
+    id_pedido: body.order.id_pedido,
+    email: body.order.email,
+    total: String(body.order.total),
+    created_at: body.order.created_at,
+    items: body.order.items.map((item) => ({
+      id_detalle: item.id_detalle,
+      id_producto: item.id_producto,
+      cantidad: item.cantidad,
+      precio_unitario: String(item.precio_unitario),
+    })),
+  }
+}
