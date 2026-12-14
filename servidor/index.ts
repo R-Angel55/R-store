@@ -180,10 +180,6 @@ async function createOrder(email: string, items: OrderItemInput[]): Promise<Crea
 app.use(express.json());
 app.use(express.static(rootPath));
 
-app.get("/", (_req: Request, res: Response): void => {
-    res.sendFile(path.join(rootPath, "index.html"));
-});
-
 app.get("/productos", async (req: Request, res: Response): Promise<void> => {
     const filters = parseProductFilters(req.query);
     if (!filters) {

@@ -270,7 +270,5 @@ Returns `201 Created` with the created order. Invalid input returns `400`, an un
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .dockerignore
-├── index.html
-├── script.js
-└── styles.css
+└── DEPLOY_RAILWAY.md
 ```

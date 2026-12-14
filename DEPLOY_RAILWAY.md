@@ -23,38 +23,24 @@ npx tsc
 cd ..
 ```
 
-### Importante sobre los archivos estaticos
+### Frontend estatico
 
-El `Dockerfile` actual usa `servidor` como contexto y por eso no copia `index.html`, `styles.css` ni `script.js`. La opcion mas sencilla es crear un `Dockerfile` en la raiz del repositorio con este contenido:
+El `Dockerfile` de la raiz compila el frontend React de `frontend/` y lo incluye
+en la imagen de produccion. Express sirve esos archivos compilados desde
+`/app/public` y usa el fallback de la SPA para las rutas de React. No se
+requieren archivos estaticos en la raiz del repositorio.
 
-```dockerfile
-FROM node:24-alpine
-
-WORKDIR /app
-
-COPY servidor/package*.json ./servidor/
-RUN cd servidor && npm install --omit=dev
-
-COPY servidor/index.js ./servidor/index.js
-COPY index.html styles.css script.js ./
-COPY db ./db
-
-ENV STATIC_PATH=/app
-EXPOSE 3000
-
-CMD ["node", "servidor/index.js"]
-```
-
-En Railway selecciona este `Dockerfile` de la raiz. Si Railway no lo detecta automaticamente, configura el Dockerfile path como `Dockerfile`.
+En Railway selecciona el `Dockerfile` de la raiz. Si Railway no lo detecta
+automaticamente, configura el Dockerfile path como `Dockerfile`.
 
 ## 2. Subir el codigo a GitHub
 
 Confirma que el repositorio incluya estos archivos:
 
 - `Dockerfile` en la raiz
-- `index.html`, `styles.css` y `script.js`
+- el codigo fuente y los archivos de configuracion de `frontend/`
 - `db/schema.sql` y `db/seed.sql`
-- `servidor/index.js`, `servidor/package.json` y `servidor/tsconfig.json`
+- `servidor/index.ts`, `servidor/package.json` y `servidor/tsconfig.json`
 
 No subas un archivo `.env` con contrasenas. Usa las variables de Railway.
 
@@ -159,21 +145,17 @@ curl https://<DOMINIO>/productos
 
 La segunda peticion debe devolver un arreglo JSON con los productos de `db/seed.sql`. Tambien prueba desde el navegador:
 
-- La pagina principal carga los estilos y el JavaScript.
+- La tienda React carga con sus estilos y recursos compilados.
 - Los productos aparecen en pantalla.
 - La peticion `GET /productos` no devuelve error 500.
-- El formulario funciona si existe un endpoint backend para la ruta que utiliza.
-
-## Nota sobre el formulario
-
-Actualmente `script.js` envia pedidos a `POST /pedido`, pero el servidor mostrado implementa `POST /productos`, no `POST /pedido`. El despliegue puede estar correcto y aun asi el formulario de pedidos fallara con 404 hasta que se agregue ese endpoint o se cambie la ruta del frontend.
+- Las rutas de catalogo, detalle, carrito y checkout cargan correctamente.
 
 ## Checklist
 
 - [ ] El codigo esta en GitHub y no contiene `.env`.
 - [ ] Railway tiene servicios de aplicacion y PostgreSQL.
 - [ ] La aplicacion usa `process.env.PORT` y escucha en `0.0.0.0`.
-- [ ] La imagen incluye los archivos estaticos.
+- [ ] La imagen incluye el build estatico de React.
 - [ ] Las variables `DB_*` apuntan al PostgreSQL de Railway.
 - [ ] Se ejecutaron `schema.sql` y `seed.sql`.
 - [ ] El dominio publico abre `/` y `/productos`.
