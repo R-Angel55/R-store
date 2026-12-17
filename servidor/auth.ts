@@ -121,10 +121,14 @@ function isDuplicateEmailError(error: unknown): boolean {
         error.constraint === "usuarios_email_unique";
 }
 
-export function createAuthenticationMiddleware(pool: Pool): RequestHandler {
+function createSessionMiddleware(pool: Pool, optional: boolean): RequestHandler {
     return async (req, res, next): Promise<void> => {
         const token = readSessionToken(req.headers.cookie);
         if (!token) {
+            if (optional) {
+                next();
+                return;
+            }
             res.status(401).json({ error: "Autenticación requerida." });
             return;
         }
@@ -140,6 +144,10 @@ export function createAuthenticationMiddleware(pool: Pool): RequestHandler {
             );
             const user = result.rows[0];
             if (!user) {
+                if (optional) {
+                    next();
+                    return;
+                }
                 res.status(401).json({ error: "Autenticación requerida." });
                 return;
             }
@@ -151,6 +159,14 @@ export function createAuthenticationMiddleware(pool: Pool): RequestHandler {
             next(error);
         }
     };
+}
+
+export function createAuthenticationMiddleware(pool: Pool): RequestHandler {
+    return createSessionMiddleware(pool, false);
+}
+
+export function createOptionalAuthenticationMiddleware(pool: Pool): RequestHandler {
+    return createSessionMiddleware(pool, true);
 }
 
 export const requireAdminRole: RequestHandler = (req, res, next): void => {

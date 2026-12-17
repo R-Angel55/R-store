@@ -5,8 +5,10 @@ import { useCart } from './context/useCart'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
 import LoginPage from './pages/LoginPage'
+import MyOrdersPage from './pages/MyOrdersPage'
 import ProductDetailPage from './pages/ProductDetailPage'
 import RegisterPage from './pages/RegisterPage'
+import ProtectedRoute from './components/ProtectedRoute'
 import { getProducts, type ProductFilters, type ProductSortOrder } from './services/api'
 import type { Producto } from './types'
 
@@ -429,6 +431,16 @@ function App() {
                 <span className="px-2 text-xs text-slate-500" role="status">Cargando…</span>
               ) : usuario ? (
                 <>
+                  <NavLink
+                    className={({ isActive }) =>
+                      `rounded-lg px-2 py-2 text-xs font-semibold transition sm:px-3 sm:text-sm ${
+                        isActive ? 'bg-indigo-50 text-indigo-800' : 'text-slate-600 hover:bg-slate-100'
+                      }`
+                    }
+                    to="/mis-pedidos"
+                  >
+                    Mis pedidos
+                  </NavLink>
                   <span className="max-w-20 truncate px-1 text-xs font-semibold text-slate-700 sm:max-w-none sm:px-2 sm:text-sm">
                     {usuario.nombre}
                   </span>
@@ -480,6 +492,14 @@ function App() {
         <Route element={<CheckoutPage />} path="/checkout" />
         <Route element={<LoginPage />} path="/login" />
         <Route element={<RegisterPage />} path="/registro" />
+        <Route
+          element={(
+            <ProtectedRoute>
+              <MyOrdersPage />
+            </ProtectedRoute>
+          )}
+          path="/mis-pedidos"
+        />
         <Route element={<NotFoundPage />} path="*" />
       </Routes>
     </div>

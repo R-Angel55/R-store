@@ -2,7 +2,11 @@ import dotenv from "dotenv";
 import express, { ErrorRequestHandler, NextFunction, Request, Response } from "express";
 import path from "path";
 import { Pool } from "pg";
-import { createAuthRouter } from "./auth";
+import {
+    createAuthRouter,
+    createAuthenticationMiddleware,
+    createOptionalAuthenticationMiddleware,
+} from "./auth";
 import { runMigrations } from "./migrations";
 import {
     parseOrderInput,
@@ -29,6 +33,8 @@ const pool = new Pool(poolConfig);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const rootPath = process.env.STATIC_PATH || path.resolve(__dirname, "../..");
+const authenticate = createAuthenticationMiddleware(pool);
+const authenticateOrderSession = createOptionalAuthenticationMiddleware(pool);
 
 interface OrderHeaderRow {
     id_pedido: number;
@@ -60,7 +66,18 @@ type CreateOrderResult =
         requestedQuantity: number;
     };
 
-async function createOrder(email: string, items: OrderItemInput[]): Promise<CreateOrderResult> {
+function withAuthenticatedEmail(value: unknown, email: string | undefined): unknown {
+    if (!email || typeof value !== "object" || value === null || Array.isArray(value)) {
+        return value;
+    }
+    return { ...value, email };
+}
+
+async function createOrder(
+    email: string,
+    items: OrderItemInput[],
+    userId: number | null
+): Promise<CreateOrderResult> {
     const client = await pool.connect();
     let transactionStarted = false;
 
@@ -122,10 +139,10 @@ async function createOrder(email: string, items: OrderItemInput[]): Promise<Crea
             throw new Error("No se pudo calcular el total del pedido.");
         }
         const headerResult = await client.query<OrderHeaderRow>(
-            `INSERT INTO pedidos (email, total)
-             VALUES ($1, $2)
+            `INSERT INTO pedidos (email, total, usuario_id)
+             VALUES ($1, $2, $3)
              RETURNING id_pedido, email, total, created_at`,
-            [email, total.total]
+            [email, total.total, userId]
         );
         const header = headerResult.rows[0];
         if (!header) {
@@ -273,83 +290,154 @@ app.post("/productos", async (req: Request, res: Response): Promise<void> => {
     }
 });
 
-app.post("/pedidos", async (req: Request, res: Response): Promise<void> => {
-    const order = parseMultiOrderInput(req.body);
-    if (!order) {
-        res.status(400).json({ error: "Correo y lista de productos deben ser válidos." });
-        return;
-    }
-
-    try {
-        const result = await createOrder(order.email, order.items);
-        if (result.status === 404) {
-            res.status(404).json({ error: result.error, productId: result.productId });
+app.post(
+    "/pedidos",
+    authenticateOrderSession,
+    async (req: Request, res: Response): Promise<void> => {
+        const order = parseMultiOrderInput(
+            withAuthenticatedEmail(req.body, req.authenticatedUser?.email)
+        );
+        if (!order) {
+            res.status(400).json({ error: "Correo y lista de productos deben ser válidos." });
             return;
         }
-        if (result.status === 409) {
-            res.status(409).json({
-                error: result.error,
-                product: { id_producto: result.productId, nombre: result.productName },
-                stockDisponible: result.availableStock,
-                cantidadSolicitada: result.requestedQuantity,
+
+        try {
+            const result = await createOrder(
+                req.authenticatedUser?.email ?? order.email,
+                order.items,
+                req.authenticatedUser?.id ?? null
+            );
+            if (result.status === 404) {
+                res.status(404).json({ error: result.error, productId: result.productId });
+                return;
+            }
+            if (result.status === 409) {
+                res.status(409).json({
+                    error: result.error,
+                    product: { id_producto: result.productId, nombre: result.productName },
+                    stockDisponible: result.availableStock,
+                    cantidadSolicitada: result.requestedQuantity,
+                });
+                return;
+            }
+
+            res.status(201).json({
+                message: "Pedido creado correctamente.",
+                order: result.order,
             });
+        } catch (error) {
+            console.error("Error en POST /pedidos:", error);
+            res.status(500).json({ error: "No fue posible crear el pedido." });
+        }
+    }
+);
+
+app.post(
+    "/pedido",
+    authenticateOrderSession,
+    async (req: Request, res: Response): Promise<void> => {
+        const order = parseOrderInput(
+            withAuthenticatedEmail(req.body, req.authenticatedUser?.email)
+        );
+        if (!order) {
+            res.status(400).json({ error: "Correo, producto y cantidad deben ser válidos." });
             return;
         }
 
-        res.status(201).json({
-            message: "Pedido creado correctamente.",
-            order: result.order,
-        });
-    } catch (error) {
-        console.error("Error en POST /pedidos:", error);
-        res.status(500).json({ error: "No fue posible crear el pedido." });
-    }
-});
+        try {
+            const result = await createOrder(
+                order.email,
+                [{ productId: order.productId, quantity: order.quantity }],
+                req.authenticatedUser?.id ?? null
+            );
+            if (result.status === 404) {
+                res.status(404).json({ error: "El producto seleccionado no existe." });
+                return;
+            }
+            if (result.status === 409) {
+                res.status(409).json({ error: "No hay stock suficiente para esa cantidad." });
+                return;
+            }
 
-app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
-    const order = parseOrderInput(req.body);
-    if (!order) {
-        res.status(400).json({ error: "Correo, producto y cantidad deben ser válidos." });
-        return;
-    }
+            const detail = result.order.items[0];
+            if (!detail) {
+                throw new Error("El pedido creado no contiene su detalle.");
+            }
 
-    try {
-        const result = await createOrder(order.email, [
-            { productId: order.productId, quantity: order.quantity },
-        ]);
-        if (result.status === 404) {
-            res.status(404).json({ error: "El producto seleccionado no existe." });
+            res.status(201).json({
+                message: "Pedido creado correctamente.",
+                order: {
+                    id_pedido: result.order.id_pedido,
+                    email: result.order.email,
+                    id_producto: detail.id_producto,
+                    cantidad: detail.cantidad,
+                    precio_unitario: detail.precio_unitario,
+                    created_at: result.order.created_at,
+                },
+            });
+        } catch (error) {
+            console.error("Error en POST /pedido:", error);
+            res.status(500).json({ error: "No fue posible crear el pedido." });
+        }
+    }
+);
+
+app.get(
+    "/mis-pedidos",
+    (req: Request, res: Response, next: NextFunction): void => {
+        if (req.get("accept")?.includes("text/html")) {
+            res.sendFile(path.join(rootPath, "index.html"));
             return;
         }
-        if (result.status === 409) {
-            res.status(409).json({ error: "No hay stock suficiente para esa cantidad." });
+        next();
+    },
+    authenticate,
+    async (req: Request, res: Response): Promise<void> => {
+        const user = req.authenticatedUser;
+        if (!user) {
+            res.status(401).json({ error: "Autenticación requerida." });
             return;
         }
 
-        const detail = result.order.items[0];
-        if (!detail) {
-            throw new Error("El pedido creado no contiene su detalle.");
+        try {
+            const result = await pool.query(
+                `SELECT order_header.id_pedido,
+                        order_header.created_at,
+                        order_header.estado,
+                        order_header.total,
+                        COALESCE(
+                            json_agg(
+                                json_build_object(
+                                    'id_detalle', order_line.id_detalle,
+                                    'id_producto', order_line.id_producto,
+                                    'nombre', COALESCE(product.nombre, 'Producto eliminado'),
+                                    'cantidad', order_line.cantidad,
+                                    'precio_unitario', order_line.precio_unitario
+                                ) ORDER BY order_line.id_detalle
+                            ) FILTER (WHERE order_line.id_detalle IS NOT NULL),
+                            '[]'::json
+                        ) AS items
+                 FROM pedidos AS order_header
+                 LEFT JOIN pedido_detalle AS order_line
+                    ON order_line.id_pedido = order_header.id_pedido
+                 LEFT JOIN productos AS product
+                    ON product.id_producto = order_line.id_producto
+                 WHERE order_header.usuario_id = $1
+                 GROUP BY order_header.id_pedido
+                 ORDER BY order_header.created_at DESC, order_header.id_pedido DESC`,
+                [user.id]
+            );
+            res.json({ orders: result.rows });
+        } catch (error) {
+            console.error("Error en GET /mis-pedidos:", error);
+            res.status(500).json({ error: "No fue posible obtener tus pedidos." });
         }
-
-        res.status(201).json({
-            message: "Pedido creado correctamente.",
-            order: {
-                id_pedido: result.order.id_pedido,
-                email: result.order.email,
-                id_producto: detail.id_producto,
-                cantidad: detail.cantidad,
-                precio_unitario: detail.precio_unitario,
-                created_at: result.order.created_at,
-            },
-        });
-    } catch (error) {
-        console.error("Error en POST /pedido:", error);
-        res.status(500).json({ error: "No fue posible crear el pedido." });
     }
-});
+);
 
 app.use((req: Request, res: Response, next: NextFunction): void => {
-    const apiRoutes = ["/auth", "/productos", "/pedidos", "/pedido"];
+    const apiRoutes = ["/auth", "/productos", "/pedidos", "/pedido", "/mis-pedidos"];
     const isApiRoute =
         req.path === "/api" ||
         req.path.startsWith("/api/") ||

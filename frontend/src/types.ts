@@ -32,3 +32,19 @@ export interface Pedido {
   created_at: string
   items: DetallePedido[]
 }
+
+export interface DetallePedidoHistorial {
+  id_detalle: number
+  id_producto: number
+  nombre: string
+  cantidad: number
+  precio_unitario: string
+}
+
+export interface PedidoHistorial {
+  id_pedido: number
+  created_at: string
+  estado: string
+  total: string
+  items: DetallePedidoHistorial[]
+}

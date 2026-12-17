@@ -1,4 +1,10 @@
-import type { ItemCarrito, Pedido, Producto } from '../types'
+import type {
+  DetallePedidoHistorial,
+  ItemCarrito,
+  Pedido,
+  PedidoHistorial,
+  Producto,
+} from '../types'
 
 type ProductoResponse = Omit<Producto, 'precio'> & { precio: string | number }
 type DetallePedidoResponse = Omit<Pedido['items'][number], 'precio_unitario'> & {
@@ -7,6 +13,13 @@ type DetallePedidoResponse = Omit<Pedido['items'][number], 'precio_unitario'> & 
 type PedidoResponse = Omit<Pedido, 'total' | 'items'> & {
   total: string | number
   items: DetallePedidoResponse[]
+}
+type DetallePedidoHistorialResponse = Omit<DetallePedidoHistorial, 'precio_unitario'> & {
+  precio_unitario: string | number
+}
+type PedidoHistorialResponse = Omit<PedidoHistorial, 'total' | 'items'> & {
+  total: string | number
+  items: DetallePedidoHistorialResponse[]
 }
 
 export type ProductSortOrder = 'precio-asc' | 'precio-desc' | 'nombre'
@@ -124,6 +137,32 @@ function isPedidoResponse(value: unknown): value is PedidoResponse {
   )
 }
 
+function isDetallePedidoHistorialResponse(value: unknown): value is DetallePedidoHistorialResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_detalle === 'number' &&
+    Number.isInteger(value.id_detalle) &&
+    typeof value.id_producto === 'number' &&
+    typeof value.nombre === 'string' &&
+    typeof value.cantidad === 'number' &&
+    Number.isInteger(value.cantidad) &&
+    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number')
+  )
+}
+
+function isPedidoHistorialResponse(value: unknown): value is PedidoHistorialResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_pedido === 'number' &&
+    Number.isInteger(value.id_pedido) &&
+    typeof value.created_at === 'string' &&
+    typeof value.estado === 'string' &&
+    (typeof value.total === 'string' || typeof value.total === 'number') &&
+    Array.isArray(value.items) &&
+    value.items.every(isDetallePedidoHistorialResponse)
+  )
+}
+
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(path, { ...init, credentials: 'include' })
   const body: unknown = response.status === 204 ? null : await response.json()
@@ -206,7 +245,7 @@ export async function getProduct(id: number, signal?: AbortSignal): Promise<Prod
 }
 
 export async function createOrder(input: {
-  email: string
+  email?: string
   items: ItemCarrito[]
 }): Promise<Pedido> {
   const body = await requestJson('/pedidos', {
@@ -231,4 +270,28 @@ export async function createOrder(input: {
       precio_unitario: String(item.precio_unitario),
     })),
   }
+}
+
+export async function getMyOrders(signal?: AbortSignal): Promise<PedidoHistorial[]> {
+  const body = await requestJson('/mis-pedidos', {
+    headers: { Accept: 'application/json' },
+    ...(signal ? { signal } : {}),
+  })
+  if (!isRecord(body) || !Array.isArray(body.orders) || !body.orders.every(isPedidoHistorialResponse)) {
+    throw new Error('La API devolvió un historial de pedidos con formato inválido.')
+  }
+
+  return body.orders.map((order) => ({
+    id_pedido: order.id_pedido,
+    created_at: order.created_at,
+    estado: order.estado,
+    total: String(order.total),
+    items: order.items.map((item) => ({
+      id_detalle: item.id_detalle,
+      id_producto: item.id_producto,
+      nombre: item.nombre,
+      cantidad: item.cantidad,
+      precio_unitario: String(item.precio_unitario),
+    })),
+  }))
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useCart } from '../context/useCart'
+import { useAuth } from '../context/useAuth'
 import { ApiError, createOrder } from '../services/api'
 import type { Pedido } from '../types'
 
@@ -11,6 +12,7 @@ const currency = new Intl.NumberFormat('es-MX', {
 
 export default function CheckoutPage() {
   const { items, subtotal, total, clearCart } = useCart()
+  const { usuario, cargando: authLoading } = useAuth()
   const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -18,14 +20,14 @@ export default function CheckoutPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting || items.length === 0) return
+    if (submitting || authLoading || items.length === 0) return
 
     setSubmitting(true)
     setError(null)
 
     try {
       const createdOrder = await createOrder({
-        email: email.trim(),
+        ...(usuario ? {} : { email: email.trim() }),
         items: items.map(({ product, quantity }) => ({
           productId: product.id_producto,
           quantity,
@@ -97,7 +99,13 @@ export default function CheckoutPage() {
       <header className="mb-8">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-indigo-600">Último paso</p>
         <h1 className="mt-2 text-4xl font-bold tracking-tight text-slate-950">Finalizar compra</h1>
-        <p className="mt-2 text-slate-600">Ingresa tu correo para registrar el pedido.</p>
+        <p className="mt-2 text-slate-600">
+          {authLoading
+            ? 'Verificando tu cuenta para continuar.'
+            : usuario
+              ? 'El pedido se registrará con el correo de tu cuenta.'
+              : 'Ingresa tu correo para registrar el pedido.'}
+        </p>
       </header>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -105,19 +113,30 @@ export default function CheckoutPage() {
           className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
           onSubmit={handleSubmit}
         >
-          <label className="mb-2 block text-sm font-semibold text-slate-700" htmlFor="checkout-email">
-            Correo electrónico
-          </label>
-          <input
-            autoComplete="email"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
-            id="checkout-email"
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="tu@correo.com"
-            required
-            type="email"
-            value={email}
-          />
+          {authLoading ? (
+            <p className="text-sm text-slate-600" role="status">Verificando tu cuenta…</p>
+          ) : usuario ? (
+            <div className="rounded-xl bg-indigo-50 px-4 py-3">
+              <p className="text-sm font-semibold text-slate-700">Correo de la cuenta</p>
+              <p className="mt-1 text-slate-900">{usuario.email}</p>
+            </div>
+          ) : (
+            <>
+              <label className="mb-2 block text-sm font-semibold text-slate-700" htmlFor="checkout-email">
+                Correo electrónico
+              </label>
+              <input
+                autoComplete="email"
+                className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
+                id="checkout-email"
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="tu@correo.com"
+                required
+                type="email"
+                value={email}
+              />
+            </>
+          )}
 
           {error && (
             <p className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
@@ -127,7 +146,7 @@ export default function CheckoutPage() {
 
           <button
             className="mt-6 w-full rounded-xl bg-indigo-700 px-5 py-3 font-semibold text-white transition hover:bg-indigo-800 focus:outline-none focus:ring-4 focus:ring-indigo-200 disabled:cursor-wait disabled:opacity-60"
-            disabled={submitting}
+            disabled={submitting || authLoading}
             type="submit"
           >
             {submitting ? 'Procesando pedido…' : 'Confirmar pedido'}
