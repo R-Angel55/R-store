@@ -1,8 +1,12 @@
+import { isEstadoPedido } from '../types'
 import type {
   DetallePedidoHistorial,
+  EstadoPedido,
   ItemCarrito,
   Pedido,
+  PedidoAdmin,
   PedidoHistorial,
+  ProductoAdminInput,
   Producto,
 } from '../types'
 
@@ -20,6 +24,13 @@ type DetallePedidoHistorialResponse = Omit<DetallePedidoHistorial, 'precio_unita
 type PedidoHistorialResponse = Omit<PedidoHistorial, 'total' | 'items'> & {
   total: string | number
   items: DetallePedidoHistorialResponse[]
+}
+type DetallePedidoAdminResponse = Omit<PedidoAdmin['items'][number], 'precio_unitario'> & {
+  precio_unitario: string | number
+}
+type PedidoAdminResponse = Omit<PedidoAdmin, 'total' | 'items'> & {
+  total: string | number
+  items: DetallePedidoAdminResponse[]
 }
 
 export type ProductSortOrder = 'precio-asc' | 'precio-desc' | 'nombre'
@@ -115,6 +126,13 @@ function toProducto(product: ProductoResponse): Producto {
   }
 }
 
+function readProductoResponse(value: unknown): Producto {
+  if (!isProductoResponse(value)) {
+    throw new Error('La API devolvió un producto con formato inválido.')
+  }
+  return toProducto(value)
+}
+
 function isDetallePedidoResponse(value: unknown): value is DetallePedidoResponse {
   return (
     isRecord(value) &&
@@ -131,6 +149,7 @@ function isPedidoResponse(value: unknown): value is PedidoResponse {
     typeof value.id_pedido === 'number' &&
     typeof value.email === 'string' &&
     (typeof value.total === 'string' || typeof value.total === 'number') &&
+    Number.isFinite(Number(value.total)) &&
     typeof value.created_at === 'string' &&
     Array.isArray(value.items) &&
     value.items.every(isDetallePedidoResponse)
@@ -146,7 +165,8 @@ function isDetallePedidoHistorialResponse(value: unknown): value is DetallePedid
     typeof value.nombre === 'string' &&
     typeof value.cantidad === 'number' &&
     Number.isInteger(value.cantidad) &&
-    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number')
+    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number') &&
+    Number.isFinite(Number(value.precio_unitario))
   )
 }
 
@@ -160,6 +180,48 @@ function isPedidoHistorialResponse(value: unknown): value is PedidoHistorialResp
     (typeof value.total === 'string' || typeof value.total === 'number') &&
     Array.isArray(value.items) &&
     value.items.every(isDetallePedidoHistorialResponse)
+  )
+}
+
+function isClientePedidoAdmin(value: unknown): value is PedidoAdmin['cliente'] {
+  return (
+    isRecord(value) &&
+    ((typeof value.id === 'number' && Number.isInteger(value.id)) || value.id === null) &&
+    (typeof value.nombre === 'string' || value.nombre === null) &&
+    typeof value.email === 'string' &&
+    (value.tipo === 'invitado' || value.tipo === 'cuenta')
+  )
+}
+
+function isDetallePedidoAdminResponse(value: unknown): value is DetallePedidoAdminResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_detalle === 'number' &&
+    Number.isInteger(value.id_detalle) &&
+    typeof value.id_producto === 'number' &&
+    Number.isInteger(value.id_producto) &&
+    typeof value.nombre === 'string' &&
+    typeof value.cantidad === 'number' &&
+    Number.isInteger(value.cantidad) &&
+    (typeof value.precio_unitario === 'string' || typeof value.precio_unitario === 'number') &&
+    Number.isFinite(Number(value.precio_unitario))
+  )
+}
+
+function isPedidoAdminResponse(value: unknown): value is PedidoAdminResponse {
+  return (
+    isRecord(value) &&
+    typeof value.id_pedido === 'number' &&
+    Number.isInteger(value.id_pedido) &&
+    typeof value.email === 'string' &&
+    (typeof value.total === 'string' || typeof value.total === 'number') &&
+    Number.isFinite(Number(value.total)) &&
+    typeof value.created_at === 'string' &&
+    typeof value.estado === 'string' &&
+    isEstadoPedido(value.estado) &&
+    isClientePedidoAdmin(value.cliente) &&
+    Array.isArray(value.items) &&
+    value.items.every(isDetallePedidoAdminResponse)
   )
 }
 
@@ -237,11 +299,67 @@ export async function getProducts(
 
 export async function getProduct(id: number, signal?: AbortSignal): Promise<Producto> {
   const body = await requestJson(`/productos/${id}`, signal ? { signal } : undefined)
-  if (!isProductoResponse(body)) {
-    throw new Error('La API devolvió un producto con formato inválido.')
+  return readProductoResponse(body)
+}
+
+export async function createAdminProduct(input: ProductoAdminInput): Promise<Producto> {
+  const body = await requestJson('/admin/productos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readProductoResponse(body)
+}
+
+export async function updateAdminProduct(
+  id: number,
+  input: ProductoAdminInput,
+): Promise<Producto> {
+  const body = await requestJson(`/admin/productos/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readProductoResponse(body)
+}
+
+export async function deleteAdminProduct(id: number): Promise<void> {
+  await requestJson(`/admin/productos/${id}`, { method: 'DELETE' })
+}
+
+export async function getAdminOrders(signal?: AbortSignal): Promise<PedidoAdmin[]> {
+  const body = await requestJson('/admin/pedidos', {
+    headers: { Accept: 'application/json' },
+    ...(signal ? { signal } : {}),
+  })
+  if (!isRecord(body) || !Array.isArray(body.orders) || !body.orders.every(isPedidoAdminResponse)) {
+    throw new Error('La API devolvió una lista de pedidos administrativos con formato inválido.')
   }
 
-  return toProducto(body)
+  return body.orders.map((order) => ({
+    ...order,
+    total: String(order.total),
+    items: order.items.map((item) => ({
+      ...item,
+      precio_unitario: String(item.precio_unitario),
+    })),
+  }))
+}
+
+export async function updateAdminOrderStatus(id: number, estado: EstadoPedido): Promise<void> {
+  const body = await requestJson(`/admin/pedidos/${id}/estado`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ estado }),
+  })
+  if (
+    !isRecord(body) ||
+    !isRecord(body.order) ||
+    body.order.id_pedido !== id ||
+    body.order.estado !== estado
+  ) {
+    throw new Error('La API devolvió una actualización de estado con formato inválido.')
+  }
 }
 
 export async function createOrder(input: {
