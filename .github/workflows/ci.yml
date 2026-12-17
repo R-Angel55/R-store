@@ -37,3 +37,22 @@ jobs:
 
       - name: Lint frontend
         run: npm --prefix frontend run lint
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run end-to-end tests
+        id: e2e
+        run: npm --prefix frontend run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
