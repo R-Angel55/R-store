@@ -6,6 +6,7 @@ import {
     createAuthRouter,
     createAuthenticationMiddleware,
     createOptionalAuthenticationMiddleware,
+    requireAdminRole,
 } from "./auth";
 import { runMigrations } from "./migrations";
 import {
@@ -14,6 +15,8 @@ import {
     parseProductId,
     parseMultiOrderInput,
     parseProductInput,
+    parseAdminProductInput,
+    parseOrderStatusInput,
 } from "./validation";
 import type { OrderItemInput } from "./validation";
 
@@ -71,6 +74,13 @@ function withAuthenticatedEmail(value: unknown, email: string | undefined): unkn
         return value;
     }
     return { ...value, email };
+}
+
+function isForeignKeyViolation(error: unknown): boolean {
+    return typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "23503";
 }
 
 async function createOrder(
@@ -200,6 +210,180 @@ app.use(express.json());
 app.use(express.static(rootPath));
 app.use("/auth", createAuthRouter(pool));
 
+const adminRouter = express.Router();
+adminRouter.use(authenticate, requireAdminRole);
+
+adminRouter.post("/productos", async (req: Request, res: Response): Promise<void> => {
+    const product = parseAdminProductInput(req.body);
+    if (!product) {
+        res.status(400).json({ error: "Los datos del producto no son válidos." });
+        return;
+    }
+
+    try {
+        const result = await pool.query(
+            `INSERT INTO productos (nombre, precio, stock, categoria, descripcion, imagen_url)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
+            [
+                product.nombre,
+                product.precio,
+                product.stock,
+                product.categoria,
+                product.descripcion,
+                product.imagen_url,
+            ]
+        );
+        res.status(201).json(result.rows[0]);
+    } catch (error) {
+        console.error("Error en POST /admin/productos:", error);
+        res.status(500).json({ error: "No fue posible crear el producto." });
+    }
+});
+
+adminRouter.put("/productos/:id", async (req: Request, res: Response): Promise<void> => {
+    const id = parseProductId(req.params.id);
+    const product = parseAdminProductInput(req.body);
+    if (id === null || !product) {
+        res.status(400).json({ error: "El ID o los datos del producto no son válidos." });
+        return;
+    }
+
+    try {
+        const result = await pool.query(
+            `UPDATE productos
+             SET nombre = $1,
+                 precio = $2,
+                 stock = $3,
+                 categoria = $4,
+                 descripcion = $5,
+                 imagen_url = $6
+             WHERE id_producto = $7
+             RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
+            [
+                product.nombre,
+                product.precio,
+                product.stock,
+                product.categoria,
+                product.descripcion,
+                product.imagen_url,
+                id,
+            ]
+        );
+        if (result.rowCount === 0) {
+            res.status(404).json({ error: "El producto no existe." });
+            return;
+        }
+        res.json(result.rows[0]);
+    } catch (error) {
+        console.error("Error en PUT /admin/productos/:id:", error);
+        res.status(500).json({ error: "No fue posible actualizar el producto." });
+    }
+});
+
+adminRouter.delete("/productos/:id", async (req: Request, res: Response): Promise<void> => {
+    const id = parseProductId(req.params.id);
+    if (id === null) {
+        res.status(400).json({ error: "El ID del producto no es válido." });
+        return;
+    }
+
+    try {
+        const result = await pool.query(
+            "DELETE FROM productos WHERE id_producto = $1 RETURNING id_producto",
+            [id]
+        );
+        if (result.rowCount === 0) {
+            res.status(404).json({ error: "El producto no existe." });
+            return;
+        }
+        res.status(204).end();
+    } catch (error) {
+        if (isForeignKeyViolation(error)) {
+            res.status(409).json({
+                error: "El producto tiene historial de pedidos y no se puede eliminar.",
+            });
+            return;
+        }
+        console.error("Error en DELETE /admin/productos/:id:", error);
+        res.status(500).json({ error: "No fue posible eliminar el producto." });
+    }
+});
+
+adminRouter.get("/pedidos", async (_req: Request, res: Response): Promise<void> => {
+    try {
+        const result = await pool.query(
+            `SELECT order_header.id_pedido,
+                    order_header.email,
+                    order_header.total,
+                    order_header.created_at,
+                    order_header.estado,
+                    json_build_object(
+                        'id', customer.id,
+                        'nombre', customer.nombre,
+                        'email', order_header.email,
+                        'tipo', CASE WHEN customer.id IS NULL THEN 'invitado' ELSE 'cuenta' END
+                    ) AS cliente,
+                    COALESCE(
+                        json_agg(
+                            json_build_object(
+                                'id_detalle', order_line.id_detalle,
+                                'id_producto', order_line.id_producto,
+                                'nombre', product.nombre,
+                                'cantidad', order_line.cantidad,
+                                'precio_unitario', order_line.precio_unitario
+                            ) ORDER BY order_line.id_detalle
+                        ) FILTER (WHERE order_line.id_detalle IS NOT NULL),
+                        '[]'::json
+                    ) AS items
+             FROM pedidos AS order_header
+             LEFT JOIN usuarios AS customer
+                ON customer.id = order_header.usuario_id
+             LEFT JOIN pedido_detalle AS order_line
+                ON order_line.id_pedido = order_header.id_pedido
+             LEFT JOIN productos AS product
+                ON product.id_producto = order_line.id_producto
+             GROUP BY order_header.id_pedido, customer.id
+             ORDER BY order_header.created_at DESC, order_header.id_pedido DESC`
+        );
+        res.json({ orders: result.rows });
+    } catch (error) {
+        console.error("Error en GET /admin/pedidos:", error);
+        res.status(500).json({ error: "No fue posible obtener los pedidos." });
+    }
+});
+
+adminRouter.patch("/pedidos/:id/estado", async (req: Request, res: Response): Promise<void> => {
+    const id = parseProductId(req.params.id);
+    const estado = parseOrderStatusInput(req.body);
+    if (id === null || !estado) {
+        res.status(400).json({
+            error: "El ID o el estado no son válidos. Estados permitidos: confirmado, enviado, entregado y cancelado.",
+        });
+        return;
+    }
+
+    try {
+        const result = await pool.query<{ id_pedido: number; estado: string }>(
+            `UPDATE pedidos
+             SET estado = $1
+             WHERE id_pedido = $2
+             RETURNING id_pedido, estado`,
+            [estado, id]
+        );
+        if (result.rowCount === 0) {
+            res.status(404).json({ error: "El pedido no existe." });
+            return;
+        }
+        res.json({ order: result.rows[0] });
+    } catch (error) {
+        console.error("Error en PATCH /admin/pedidos/:id/estado:", error);
+        res.status(500).json({ error: "No fue posible actualizar el estado del pedido." });
+    }
+});
+
+app.use("/admin", adminRouter);
+
 app.get("/productos", async (req: Request, res: Response): Promise<void> => {
     const filters = parseProductFilters(req.query);
     if (!filters) {
@@ -267,28 +451,33 @@ app.get("/productos/:id", async (req: Request, res: Response): Promise<void> => 
     }
 });
 
-app.post("/productos", async (req: Request, res: Response): Promise<void> => {
-    const product = parseProductInput(req.body);
-    if (!product) {
-        res.status(400).json({
-            error: "Se requiere un nombre, un precio mayor que cero y un stock entero no negativo.",
-        });
-        return;
-    }
+app.post(
+    "/productos",
+    authenticate,
+    requireAdminRole,
+    async (req: Request, res: Response): Promise<void> => {
+        const product = parseProductInput(req.body);
+        if (!product) {
+            res.status(400).json({
+                error: "Se requiere un nombre, un precio mayor que cero y un stock entero no negativo.",
+            });
+            return;
+        }
 
-    try {
-        const result = await pool.query(
-            `INSERT INTO productos (nombre, precio, stock)
-             VALUES ($1, $2, $3)
-             RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
-            [product.nombre, product.precio, product.stock]
-        );
-        res.status(201).json(result.rows[0]);
-    } catch (error) {
-        console.error("Error en POST /productos:", error);
-        res.status(500).json({ error: "No fue posible crear el producto." });
+        try {
+            const result = await pool.query(
+                `INSERT INTO productos (nombre, precio, stock)
+                 VALUES ($1, $2, $3)
+                 RETURNING id_producto, nombre, precio, stock, categoria, descripcion, imagen_url`,
+                [product.nombre, product.precio, product.stock]
+            );
+            res.status(201).json(result.rows[0]);
+        } catch (error) {
+            console.error("Error en POST /productos:", error);
+            res.status(500).json({ error: "No fue posible crear el producto." });
+        }
     }
-});
+);
 
 app.post(
     "/pedidos",
@@ -437,7 +626,7 @@ app.get(
 );
 
 app.use((req: Request, res: Response, next: NextFunction): void => {
-    const apiRoutes = ["/auth", "/productos", "/pedidos", "/pedido", "/mis-pedidos"];
+    const apiRoutes = ["/auth", "/admin", "/productos", "/pedidos", "/pedido", "/mis-pedidos"];
     const isApiRoute =
         req.path === "/api" ||
         req.path.startsWith("/api/") ||
