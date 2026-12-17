@@ -1,7 +1,8 @@
 import dotenv from "dotenv";
-import express, { ErrorRequestHandler, Request, Response } from "express";
+import express, { ErrorRequestHandler, NextFunction, Request, Response } from "express";
 import path from "path";
 import { Pool } from "pg";
+import { runMigrations } from "./migrations";
 import {
     parseOrderInput,
     parseProductFilters,
@@ -191,7 +192,7 @@ app.get("/productos", async (req: Request, res: Response): Promise<void> => {
         const result = await pool.query(
             `SELECT id_producto, nombre, precio, stock, categoria, descripcion, imagen_url
              FROM productos
-             WHERE ($1::text IS NULL OR nombre ILIKE '%' || $1 || '%')
+             WHERE ($1::text IS NULL OR nombre ILIKE '%' || $1 || '%' ESCAPE E'\\\\')
                AND ($2::text IS NULL OR categoria = $2)
                AND ($3::numeric IS NULL OR precio >= $3)
                AND ($4::numeric IS NULL OR precio <= $4)
@@ -207,7 +208,7 @@ app.get("/productos", async (req: Request, res: Response): Promise<void> => {
                 CASE WHEN $6::text IS NULL THEN id_producto END ASC,
                 id_producto ASC`,
             [
-                filters.q,
+                filters.q?.replace(/[\\%_]/g, "\\$&") ?? null,
                 filters.categoria,
                 filters.precioMin,
                 filters.precioMax,
@@ -345,6 +346,20 @@ app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
     }
 });
 
+app.use((req: Request, res: Response, next: NextFunction): void => {
+    const apiRoutes = ["/productos", "/pedidos", "/pedido"];
+    const isApiRoute =
+        req.path === "/api" ||
+        req.path.startsWith("/api/") ||
+        apiRoutes.some((route) => req.path === route || req.path.startsWith(`${route}/`));
+    if (!isApiRoute) {
+        next();
+        return;
+    }
+
+    res.status(404).json({ error: "La ruta solicitada no existe." });
+});
+
 app.get(/.*/, (_req: Request, res: Response): void => {
     res.sendFile(path.join(rootPath, "index.html"));
 });
@@ -366,6 +381,15 @@ const handleErrors: ErrorRequestHandler = (error, _req, res, _next): void => {
 
 app.use(handleErrors);
 
-app.listen(PORT, "0.0.0.0", (): void => {
-    console.log(`Servidor ejecutándose en el puerto ${PORT}`);
+async function startServer(): Promise<void> {
+    await runMigrations(pool);
+    app.listen(PORT, "0.0.0.0", (): void => {
+        console.log(`Servidor ejecutándose en el puerto ${PORT}`);
+    });
+}
+
+void startServer().catch((error: unknown) => {
+    console.error("No fue posible iniciar el servidor:", error);
+    void pool.end();
+    process.exitCode = 1;
 });
