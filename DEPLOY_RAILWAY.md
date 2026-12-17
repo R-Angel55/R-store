@@ -1,8 +1,42 @@
-# Deploying RStore to Railway
+# Deploying RStore
 
-This guide deploys the complete storefront from the repository-root Dockerfile and connects it to a Railway PostgreSQL service. The server runs database migrations during startup; no manual schema or seed import is required.
+The live storefront runs on Render using the repository-root Dockerfile and Neon PostgreSQL. The server runs database migrations during startup; no manual schema or seed import is required.
 
-## 1. Deploy the application service
+## Live deployment: Render + Neon
+
+The deployed service is a free Render web service in the **Ohio** region, built with Docker. Its health check path is `/health`.
+
+To reproduce or update the deployment:
+
+1. Push the intended branch to GitHub and create or update a Render **Web Service** from that repository.
+2. Set the runtime to **Docker**, use the repository root as the root directory, and use the root `Dockerfile`.
+3. Select the **Ohio** region and the **Free** instance plan. Leave the start command unset so the Docker image's `CMD` starts the server.
+4. In Render's health check settings, set the path to `/health`.
+5. Create or select a PostgreSQL project in Neon. In the Render service's **Environment** settings, add `DATABASE_URL` using Neon's connection string. Keep its value in Render's environment settings; do not put it in tracked files.
+6. Deploy the service and wait for the health check to pass.
+
+The root Dockerfile builds the React frontend, compiles the Express server, and packages both with the migration files and seed SQL. It sets `NODE_ENV=production`, which makes session cookies Secure. Render supplies `PORT`; the server listens on that port on `0.0.0.0`. Do not override `STATIC_PATH`; the image already points it to the built frontend.
+
+At startup, the server applies pending migrations and records them in `schema_migrations`. A new Neon database receives the example products from `db/seed.sql` during its initial migration. Do not manually import a schema or seed file.
+
+The live storefront is [https://r-store-jewz.onrender.com/](https://r-store-jewz.onrender.com/). Verify the deployment at [https://r-store-jewz.onrender.com/health](https://r-store-jewz.onrender.com/health); it should return HTTP `200` with `status` set to `ok` and `database` set to `connected`.
+
+To promote your first account, register and sign in on the live storefront, then run this query in Neon's SQL Editor after replacing the email placeholder:
+
+```sql
+UPDATE usuarios
+SET rol = 'admin'
+WHERE email = LOWER('<registered-account-email>')
+RETURNING id, nombre, email, rol;
+```
+
+Reload the app or sign in again to refresh the session's user data. Never put account passwords, database credentials, or session tokens in the query, repository, README, or CI.
+
+## Railway alternative
+
+The following Railway steps remain available as an alternative deployment.
+
+### 1. Deploy the application service
 
 1. Push the branch you want to deploy to GitHub.
 2. In Railway, create a project and choose **Deploy from GitHub repo**.
@@ -16,7 +50,7 @@ This guide deploys the complete storefront from the repository-root Dockerfile a
 
 The root Dockerfile builds the React frontend, compiles the Express server, and packages both with the migration files and seed SQL. The image sets `NODE_ENV=production`, which makes session cookies Secure. Do not override `STATIC_PATH`; the image already points it to the built frontend.
 
-## 2. Add PostgreSQL and connect it
+### 2. Add PostgreSQL and connect it
 
 1. In the same Railway project, choose **Add Service > Database > PostgreSQL**.
 2. Open the application service's **Variables**.
@@ -25,7 +59,7 @@ The root Dockerfile builds the React frontend, compiles the Express server, and 
 
 `DATABASE_URL` takes precedence over the local `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` settings. No other database variables need to be configured for Railway.
 
-## 3. Let migrations initialize the database
+### 3. Let migrations initialize the database
 
 On startup, the server applies pending, numbered SQL migrations in transactions and records them in `schema_migrations`. On a new, empty PostgreSQL database, the initial migration creates the store schema and the server loads `db/seed.sql` for example products.
 
@@ -33,7 +67,7 @@ Do not manually run `db/schema.sql` or `db/seed.sql` on Railway. The schema is m
 
 Wait for the deployment logs to show that the server started. If the deployment fails during migration, inspect the Railway PostgreSQL service and application logs; do not paste connection strings or passwords into logs, issues, or chat.
 
-## 4. Set the health check and public domain
+### 4. Set the health check and public domain
 
 1. In the application service's **Settings**, set its health check path to `/health`.
 2. Under **Networking**, generate a public domain.
@@ -47,7 +81,7 @@ The endpoint checks PostgreSQL with a lightweight query and returns only a gener
 
 If PostgreSQL is unavailable, it returns HTTP `503` and `{"status":"error","database":"unavailable"}`. It does not include connection details or exception messages.
 
-## 5. Promote your first account to administrator
+### 5. Promote your first account to administrator
 
 1. Open the deployed storefront and register your account at `/registro`.
 2. Sign in once so the account is created in PostgreSQL.
@@ -65,9 +99,9 @@ If PostgreSQL is unavailable, it returns HTTP `503` and `{"status":"error","data
 
 This SQL changes only the selected account's role. Never place account passwords, database credentials, or session tokens in the query, repository, README, or CI.
 
-## 6. Verify the deployment
+### 6. Verify the deployment
 
-Replace `YOUR_RAILWAY_DOMAIN` with the public domain shown in Railway:
+Replace `YOUR_RAILWAY_DOMAIN` with the public domain generated by Railway:
 
 ```sh
 curl -i "https://YOUR_RAILWAY_DOMAIN/health"
@@ -83,7 +117,7 @@ Expected results:
 - A signed-in customer can place an order and view it at `/mis-pedidos`.
 - An administrator can open `/admin`; a customer cannot access the admin panel.
 
-## Troubleshooting
+### Troubleshooting
 
 - **Health check returns `503`:** verify that the application service references the PostgreSQL service's `DATABASE_URL`, then inspect service health and application logs.
 - **The app cannot connect to PostgreSQL:** confirm the variable reference is attached to the application service and points to the PostgreSQL service in the same Railway project.
@@ -91,7 +125,7 @@ Expected results:
 - **Railway does not mark the service healthy:** confirm the server is listening on Railway's `PORT` and that the health check path is `/health`.
 - **The account cannot open `/admin`:** confirm the SQL update matched the correct email and reload or sign in again.
 
-## Deployment checklist
+### Deployment checklist
 
 - [ ] The application service builds with the repository-root `Dockerfile`.
 - [ ] A PostgreSQL service is attached through the `DATABASE_URL` reference.

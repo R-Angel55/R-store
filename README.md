@@ -2,6 +2,10 @@
 
 RStore is an electronics storefront portfolio project. The React storefront, Express API, and PostgreSQL database support browsing a searchable catalog, managing a persistent cart, and placing multi-product orders with stock updates saved atomically.
 
+## Live Demo
+
+Try the [live RStore storefront](https://r-store-jewz.onrender.com/). It runs on a free plan, so the first visit after a period of inactivity may take up to a minute to wake up; once awake, it responds normally. Sign up, place a test order, and view your order history under **“Mis pedidos”**.
+
 ## Features
 
 - Spanish storefront with product catalog, text search, category, price, and stock filters, and sorting.
@@ -269,9 +273,9 @@ The command builds the application and starts a dedicated, ephemeral Docker Comp
 
 ## Deployment
 
-Deploy using the repository-root Dockerfile and a Railway PostgreSQL service. The server applies migrations at startup and reads the platform-provided `PORT`; configure the application service's `DATABASE_URL` reference to PostgreSQL. See [DEPLOY_RAILWAY.md](./DEPLOY_RAILWAY.md) for the deployment procedure, admin promotion, and health check.
+The live storefront is deployed on Render with Neon PostgreSQL. The server applies migrations at startup and reads the platform-provided `PORT`. See the [deployment guide](./DEPLOY_RAILWAY.md) for Render setup and Railway as an alternative.
 
-- Live storefront: _Add the Railway public URL after deployment._
+- Live storefront: [https://r-store-jewz.onrender.com/](https://r-store-jewz.onrender.com/).
 
 ## Screenshots
 
