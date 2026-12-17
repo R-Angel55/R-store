@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: ${E2E_DB_NAME:?E2E_DB_NAME must be set by the E2E runner}
+      POSTGRES_USER: ${E2E_DB_USER:?E2E_DB_USER must be set by the E2E runner}
+      POSTGRES_PASSWORD: ${E2E_DB_PASSWORD:?E2E_DB_PASSWORD must be set by the E2E runner}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${E2E_DB_NAME:?E2E_DB_NAME must be set by the E2E runner}
+      DB_USER: ${E2E_DB_USER:?E2E_DB_USER must be set by the E2E runner}
+      DB_PASSWORD: ${E2E_DB_PASSWORD:?E2E_DB_PASSWORD must be set by the E2E runner}
+      NODE_ENV: test
+      PORT: 3000
+      STATIC_PATH: /app/public
+    ports:
+      - "127.0.0.1:${E2E_APP_PORT:?E2E_APP_PORT must be set by the E2E runner}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/productos').then(response=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 5s
+    restart: "no"

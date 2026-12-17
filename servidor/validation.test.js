@@ -5,7 +5,9 @@ const {
     parseProductFilters,
     parseProductId,
     parseProductInput,
+    parseAdminProductInput,
     parseMultiOrderInput,
+    parseOrderStatusInput,
 } = require("./dist/validation.js");
 
 describe("product filter validation", () => {
@@ -61,6 +63,72 @@ describe("product input validation", () => {
         assert.equal(parseProductInput({ nombre: "Cable", precio: 0.001, stock: 1 }), null);
         assert.equal(parseProductInput({ nombre: "Cable", precio: 10, stock: 1.5 }), null);
         assert.equal(parseProductInput({ nombre: "Cable", precio: 10, stock: 2147483648 }), null);
+    });
+});
+
+describe("admin product input validation", () => {
+    it("accepts and normalizes all editable product fields", () => {
+        assert.deepEqual(
+            parseAdminProductInput({
+                nombre: "  Headphones ",
+                precio: 19.99,
+                stock: 0,
+                categoria: " Audio ",
+                descripcion: "  Noise cancelling headphones. ",
+                imagen_url: " https://images.example.com/headphones.png ",
+            }),
+            {
+                nombre: "Headphones",
+                precio: 19.99,
+                stock: 0,
+                categoria: "Audio",
+                descripcion: "Noise cancelling headphones.",
+                imagen_url: "https://images.example.com/headphones.png",
+            },
+        );
+        assert.equal(
+            parseAdminProductInput({
+                nombre: "Cable",
+                precio: 5,
+                stock: 2,
+                categoria: "Accesorios",
+                descripcion: "",
+                imagen_url: "/images/cable.png",
+            })?.imagen_url,
+            "/images/cable.png",
+        );
+    });
+
+    it("rejects missing or invalid product metadata", () => {
+        const validProduct = {
+            nombre: "Cable",
+            precio: 5,
+            stock: 2,
+            categoria: "Accesorios",
+            descripcion: "Cable USB",
+            imagen_url: "",
+        };
+        assert.equal(parseAdminProductInput({ ...validProduct, categoria: " " }), null);
+        assert.equal(parseAdminProductInput({ ...validProduct, categoria: "a".repeat(81) }), null);
+        assert.equal(parseAdminProductInput({ ...validProduct, descripcion: 42 }), null);
+        assert.equal(parseAdminProductInput({ ...validProduct, descripcion: "a".repeat(10_001) }), null);
+        assert.equal(parseAdminProductInput({ ...validProduct, imagen_url: "javascript:alert(1)" }), null);
+        assert.equal(
+            parseAdminProductInput({ ...validProduct, imagen_url: "https://user:pass@example.com/image.png" }),
+            null,
+        );
+    });
+});
+
+describe("admin order status validation", () => {
+    it("accepts the four supported states and rejects other input", () => {
+        for (const estado of ["confirmado", "enviado", "entregado", "cancelado"]) {
+            assert.equal(parseOrderStatusInput({ estado }), estado);
+        }
+        assert.equal(parseOrderStatusInput({ estado: "pendiente" }), null);
+        assert.equal(parseOrderStatusInput({ estado: " confirmado " }), null);
+        assert.equal(parseOrderStatusInput({}), null);
+        assert.equal(parseOrderStatusInput("enviado"), null);
     });
 });
 

@@ -4,6 +4,14 @@ export interface ProductInput {
     stock: number;
 }
 
+export interface AdminProductInput extends ProductInput {
+    categoria: string;
+    descripcion: string;
+    imagen_url: string;
+}
+
+export type OrderStatus = "confirmado" | "enviado" | "entregado" | "cancelado";
+
 export interface OrderInput {
     email: string;
     productId: number;
@@ -18,6 +26,17 @@ export interface OrderItemInput {
 export interface MultiOrderInput {
     email: string;
     items: OrderItemInput[];
+}
+
+export interface RegisterInput {
+    nombre: string;
+    email: string;
+    password: string;
+}
+
+export interface LoginInput {
+    email: string;
+    password: string;
 }
 
 export type ProductSortOrder = "precio-asc" | "precio-desc" | "nombre";
@@ -153,6 +172,71 @@ export function parseProductInput(value: unknown): ProductInput | null {
     return { nombre, precio, stock };
 }
 
+function isValidProductImageUrl(value: string): boolean {
+    if (!value) {
+        return true;
+    }
+    if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) {
+        return true;
+    }
+
+    try {
+        const url = new URL(value);
+        return (
+            (url.protocol === "http:" || url.protocol === "https:") &&
+            Boolean(url.hostname) &&
+            !url.username &&
+            !url.password
+        );
+    } catch {
+        return false;
+    }
+}
+
+export function parseAdminProductInput(value: unknown): AdminProductInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const product = parseProductInput(value);
+    const categoria = typeof value.categoria === "string" ? value.categoria.trim() : "";
+    const descripcion = typeof value.descripcion === "string" ? value.descripcion.trim() : null;
+    const imagenUrl = typeof value.imagen_url === "string" ? value.imagen_url.trim() : null;
+    if (
+        !product ||
+        !categoria ||
+        categoria.length > 80 ||
+        descripcion === null ||
+        descripcion.length > 10_000 ||
+        imagenUrl === null ||
+        imagenUrl.length > 2_048 ||
+        !isValidProductImageUrl(imagenUrl)
+    ) {
+        return null;
+    }
+
+    return {
+        ...product,
+        categoria,
+        descripcion,
+        imagen_url: imagenUrl,
+    };
+}
+
+const ORDER_STATUSES: readonly OrderStatus[] = [
+    "confirmado",
+    "enviado",
+    "entregado",
+    "cancelado",
+];
+
+export function parseOrderStatusInput(value: unknown): OrderStatus | null {
+    if (!isRecord(value) || typeof value.estado !== "string") {
+        return null;
+    }
+    return ORDER_STATUSES.find((status) => status === value.estado) ?? null;
+}
+
 function parseOrderEmail(value: unknown): string | null {
     if (
         typeof value !== "string" ||
@@ -162,6 +246,40 @@ function parseOrderEmail(value: unknown): string | null {
         return null;
     }
     return value.trim();
+}
+
+function parseAuthPassword(value: unknown): string | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    const length = Array.from(value).length;
+    return length >= 8 && length <= 128 ? value : null;
+}
+
+export function parseRegisterInput(value: unknown): RegisterInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const nombre = typeof value.nombre === "string" ? value.nombre.trim() : "";
+    const email = parseOrderEmail(value.email)?.toLowerCase() ?? null;
+    const password = parseAuthPassword(value.password);
+    if (!nombre || nombre.length > 100 || !email || !password) {
+        return null;
+    }
+
+    return { nombre, email, password };
+}
+
+export function parseLoginInput(value: unknown): LoginInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const email = parseOrderEmail(value.email)?.toLowerCase() ?? null;
+    const password = parseAuthPassword(value.password);
+    return email && password ? { email, password } : null;
 }
 
 function parseOrderItem(value: unknown): OrderItemInput | null {
