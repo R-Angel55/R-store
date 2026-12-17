@@ -210,6 +210,14 @@ app.use(express.json());
 app.use(express.static(rootPath));
 app.use("/auth", createAuthRouter(pool));
 
+app.get(/^\/admin(?:\/.*)?$/, (req: Request, res: Response, next: NextFunction): void => {
+    if (req.get("accept")?.includes("text/html")) {
+        res.sendFile(path.join(rootPath, "index.html"));
+        return;
+    }
+    next();
+});
+
 const adminRouter = express.Router();
 adminRouter.use(authenticate, requireAdminRole);
 
