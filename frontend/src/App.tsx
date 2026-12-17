@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Route, Routes } from 'react-router-dom'
+import { useAuth } from './context/useAuth'
 import { useCart } from './context/useCart'
 import CartPage from './pages/CartPage'
 import CheckoutPage from './pages/CheckoutPage'
+import LoginPage from './pages/LoginPage'
 import ProductDetailPage from './pages/ProductDetailPage'
+import RegisterPage from './pages/RegisterPage'
 import { getProducts, type ProductFilters, type ProductSortOrder } from './services/api'
 import type { Producto } from './types'
 
@@ -354,6 +357,17 @@ function NotFoundPage() {
 
 function App() {
   const { itemCount } = useCart()
+  const { usuario, cargando, error: authError, cerrarSesion } = useAuth()
+  const [logoutError, setLogoutError] = useState<string | null>(null)
+
+  async function handleLogout() {
+    setLogoutError(null)
+    try {
+      await cerrarSesion()
+    } catch (cause: unknown) {
+      setLogoutError(cause instanceof Error ? cause.message : 'No se pudo cerrar sesión.')
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -410,9 +424,53 @@ function App() {
                 {itemCount}
               </span>
             </NavLink>
+            <div className="ml-1 flex items-center gap-1 border-l border-slate-200 pl-2 sm:ml-2 sm:gap-2 sm:pl-3">
+              {cargando ? (
+                <span className="px-2 text-xs text-slate-500" role="status">Cargando…</span>
+              ) : usuario ? (
+                <>
+                  <span className="max-w-20 truncate px-1 text-xs font-semibold text-slate-700 sm:max-w-none sm:px-2 sm:text-sm">
+                    {usuario.nombre}
+                  </span>
+                  <button
+                    className="rounded-lg px-2 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 sm:px-3 sm:text-sm"
+                    onClick={() => void handleLogout()}
+                    type="button"
+                  >
+                    Cerrar sesión
+                  </button>
+                </>
+              ) : (
+                <>
+                  <NavLink
+                    className="rounded-lg px-2 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 sm:px-3 sm:text-sm"
+                    to="/login"
+                  >
+                    Iniciar sesión
+                  </NavLink>
+                  <NavLink
+                    className="rounded-lg bg-indigo-700 px-2 py-2 text-xs font-semibold text-white transition hover:bg-indigo-800 sm:px-3 sm:text-sm"
+                    to="/registro"
+                  >
+                    Registrarse
+                  </NavLink>
+                </>
+              )}
+            </div>
           </nav>
         </div>
       </header>
+
+      {authError && !cargando && (
+        <p className="mx-auto mt-4 max-w-7xl px-5 text-sm text-red-700 sm:px-8" role="status">
+          No pudimos verificar la sesión: {authError}
+        </p>
+      )}
+      {logoutError && (
+        <p className="mx-auto mt-4 max-w-7xl px-5 text-sm text-red-700 sm:px-8" role="alert">
+          {logoutError}
+        </p>
+      )}
 
       <Routes>
         <Route element={<CatalogPage />} path="/" />
@@ -420,6 +478,8 @@ function App() {
         <Route element={<ProductDetailPage />} path="/producto/:id" />
         <Route element={<CartPage />} path="/carrito" />
         <Route element={<CheckoutPage />} path="/checkout" />
+        <Route element={<LoginPage />} path="/login" />
+        <Route element={<RegisterPage />} path="/registro" />
         <Route element={<NotFoundPage />} path="*" />
       </Routes>
     </div>

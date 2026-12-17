@@ -11,6 +11,25 @@ type PedidoResponse = Omit<Pedido, 'total' | 'items'> & {
 
 export type ProductSortOrder = 'precio-asc' | 'precio-desc' | 'nombre'
 
+export type AuthRole = 'cliente' | 'admin'
+
+export interface AuthUser {
+  id: number
+  nombre: string
+  email: string
+  rol: AuthRole
+  created_at: string
+}
+
+export interface AuthCredentials {
+  email: string
+  password: string
+}
+
+export interface RegistrationInput extends AuthCredentials {
+  nombre: string
+}
+
 export interface ProductFilters {
   q?: string
   categoria?: string
@@ -34,6 +53,25 @@ export class ApiError extends Error {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isAuthUser(value: unknown): value is AuthUser {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'number' &&
+    Number.isInteger(value.id) &&
+    typeof value.nombre === 'string' &&
+    typeof value.email === 'string' &&
+    (value.rol === 'cliente' || value.rol === 'admin') &&
+    typeof value.created_at === 'string'
+  )
+}
+
+function readAuthUser(body: unknown): AuthUser {
+  if (!isRecord(body) || !isAuthUser(body.user)) {
+    throw new Error('La API devolvió un usuario con formato inválido.')
+  }
+  return body.user
 }
 
 function isProductoResponse(value: unknown): value is ProductoResponse {
@@ -87,8 +125,8 @@ function isPedidoResponse(value: unknown): value is PedidoResponse {
 }
 
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(path, init)
-  const body: unknown = await response.json()
+  const response = await fetch(path, { ...init, credentials: 'include' })
+  const body: unknown = response.status === 204 ? null : await response.json()
 
   if (!response.ok) {
     const message = isRecord(body) && typeof body.error === 'string'
@@ -100,6 +138,40 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   }
 
   return body
+}
+
+export async function registerUser(input: RegistrationInput): Promise<AuthUser> {
+  const body = await requestJson('/auth/registro', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readAuthUser(body)
+}
+
+export async function loginUser(input: AuthCredentials): Promise<AuthUser> {
+  const body = await requestJson('/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readAuthUser(body)
+}
+
+export async function getCurrentUser(signal?: AbortSignal): Promise<AuthUser | null> {
+  try {
+    const body = await requestJson('/auth/me', signal ? { signal } : undefined)
+    return readAuthUser(body)
+  } catch (cause: unknown) {
+    if (cause instanceof ApiError && cause.status === 401) {
+      return null
+    }
+    throw cause
+  }
+}
+
+export async function logoutUser(): Promise<void> {
+  await requestJson('/auth/logout', { method: 'POST' })
 }
 
 export async function getProducts(
