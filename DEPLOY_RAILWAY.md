@@ -1,162 +1,102 @@
-# Despliegue en Railway
+# Deploying RStore to Railway
 
-Guia para publicar RStore con un servicio Node/Express y una base de datos PostgreSQL.
+This guide deploys the complete storefront from the repository-root Dockerfile and connects it to a Railway PostgreSQL service. The server runs database migrations during startup; no manual schema or seed import is required.
 
-## 1. Preparar el proyecto
+## 1. Deploy the application service
 
-Antes de crear los servicios en Railway, aplica estos ajustes en `servidor/index.ts`:
+1. Push the branch you want to deploy to GitHub.
+2. In Railway, create a project and choose **Deploy from GitHub repo**.
+3. Select this repository and the intended branch.
+4. Open the application service's **Settings > Build**:
+   - Set the root directory to the repository root.
+   - Select the Dockerfile builder.
+   - Set the Dockerfile path to `Dockerfile`.
+   - Leave the start command unset so the image's `CMD` starts the server.
+5. Do not set a fixed application port. Railway provides `PORT`; the server listens on that port on `0.0.0.0`.
 
-```ts
-const PORT = Number(process.env.PORT) || 3000;
+The root Dockerfile builds the React frontend, compiles the Express server, and packages both with the migration files and seed SQL. The image sets `NODE_ENV=production`, which makes session cookies Secure. Do not override `STATIC_PATH`; the image already points it to the built frontend.
 
-app.listen(PORT, "0.0.0.0", (): void => {
-    console.log(`Servidor ejecutandose en el puerto ${PORT}`);
-});
+## 2. Add PostgreSQL and connect it
+
+1. In the same Railway project, choose **Add Service > Database > PostgreSQL**.
+2. Open the application service's **Variables**.
+3. Add a reference to the PostgreSQL service's `DATABASE_URL`, naming the application variable `DATABASE_URL`. Use Railway's variable-reference control; do not copy credentials into source files or documentation.
+4. Redeploy the application if Railway does not automatically trigger a deployment after the reference is added.
+
+`DATABASE_URL` takes precedence over the local `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` settings. No other database variables need to be configured for Railway.
+
+## 3. Let migrations initialize the database
+
+On startup, the server applies pending, numbered SQL migrations in transactions and records them in `schema_migrations`. On a new, empty PostgreSQL database, the initial migration creates the store schema and the server loads `db/seed.sql` for example products.
+
+Do not manually run `db/schema.sql` or `db/seed.sql` on Railway. The schema is maintained in `db/migrations/`, and manual imports can conflict with the migration tracker. Existing orders and users are preserved by subsequent migrations.
+
+Wait for the deployment logs to show that the server started. If the deployment fails during migration, inspect the Railway PostgreSQL service and application logs; do not paste connection strings or passwords into logs, issues, or chat.
+
+## 4. Set the health check and public domain
+
+1. In the application service's **Settings**, set its health check path to `/health`.
+2. Under **Networking**, generate a public domain.
+3. Wait until Railway reports the deployment as healthy.
+
+The endpoint checks PostgreSQL with a lightweight query and returns only a generic state:
+
+```json
+{"status":"ok","database":"connected"}
 ```
 
-Despues recompila el servidor para actualizar `servidor/index.js`:
+If PostgreSQL is unavailable, it returns HTTP `503` and `{"status":"error","database":"unavailable"}`. It does not include connection details or exception messages.
 
-```powershell
-cd servidor
-npm install
-npx tsc
-cd ..
+## 5. Promote your first account to administrator
+
+1. Open the deployed storefront and register your account at `/registro`.
+2. Sign in once so the account is created in PostgreSQL.
+3. Open the PostgreSQL service's query tool in Railway.
+4. Replace the email placeholder below with the email used for your account, then run:
+
+   ```sql
+   UPDATE usuarios
+   SET rol = 'admin'
+   WHERE email = LOWER('<registered-account-email>')
+   RETURNING id, nombre, email, rol;
+   ```
+
+5. Confirm the returned row has role `admin`, then sign out and sign in again (or reload the application) to refresh the session's user data.
+
+This SQL changes only the selected account's role. Never place account passwords, database credentials, or session tokens in the query, repository, README, or CI.
+
+## 6. Verify the deployment
+
+Replace `YOUR_RAILWAY_DOMAIN` with the public domain shown in Railway:
+
+```sh
+curl -i "https://YOUR_RAILWAY_DOMAIN/health"
+curl -i "https://YOUR_RAILWAY_DOMAIN/productos"
 ```
 
-### Frontend estatico
+Expected results:
 
-El `Dockerfile` de la raiz compila el frontend React de `frontend/` y lo incluye
-en la imagen de produccion. Express sirve esos archivos compilados desde
-`/app/public` y usa el fallback de la SPA para las rutas de React. No se
-requieren archivos estaticos en la raiz del repositorio.
+- `/health` returns HTTP `200` with `status` set to `ok` and `database` set to `connected`.
+- `/productos` returns HTTP `200` and a JSON product array.
+- The root URL loads the Spanish storefront.
+- Registration and login work over HTTPS, and the session cookie is Secure.
+- A signed-in customer can place an order and view it at `/mis-pedidos`.
+- An administrator can open `/admin`; a customer cannot access the admin panel.
 
-En Railway selecciona el `Dockerfile` de la raiz. Si Railway no lo detecta
-automaticamente, configura el Dockerfile path como `Dockerfile`.
+## Troubleshooting
 
-## 2. Subir el codigo a GitHub
+- **Health check returns `503`:** verify that the application service references the PostgreSQL service's `DATABASE_URL`, then inspect service health and application logs.
+- **The app cannot connect to PostgreSQL:** confirm the variable reference is attached to the application service and points to the PostgreSQL service in the same Railway project.
+- **The storefront does not load:** confirm the application is built from the repository root using its `Dockerfile`, and that the start command has not been overridden.
+- **Railway does not mark the service healthy:** confirm the server is listening on Railway's `PORT` and that the health check path is `/health`.
+- **The account cannot open `/admin`:** confirm the SQL update matched the correct email and reload or sign in again.
 
-Confirma que el repositorio incluya estos archivos:
+## Deployment checklist
 
-- `Dockerfile` en la raiz
-- el codigo fuente y los archivos de configuracion de `frontend/`
-- `db/schema.sql` y `db/seed.sql`
-- `servidor/index.ts`, `servidor/package.json` y `servidor/tsconfig.json`
-
-No subas un archivo `.env` con contrasenas. Usa las variables de Railway.
-
-## 3. Crear el proyecto en Railway
-
-1. Entra en [railway.app](https://railway.app) y crea un proyecto nuevo.
-2. Selecciona **Deploy from GitHub repo** y elige este repositorio.
-3. Agrega PostgreSQL desde **Add Service > Database > PostgreSQL**.
-4. Verifica que existan dos servicios: PostgreSQL y la aplicacion.
-5. En el servicio de la aplicacion, abre **Settings > Networking** y genera un dominio publico con **Generate Domain**.
-
-Railway construira la aplicacion usando el `Dockerfile` de la raiz.
-
-## 4. Configurar las variables de entorno
-
-El error `password authentication failed for user "postgre"` significa que la aplicacion esta usando una combinacion incorrecta de usuario y contrasena. No inventes estos valores ni uses los del `.env` local.
-
-En **Application > Variables**, elimina cualquier valor manual antiguo de `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`. La opcion recomendada es crear una sola variable referenciada al servicio PostgreSQL:
-
-```text
-DATABASE_URL=${{Postgres.DATABASE_URL}}
-STATIC_PATH=/app
-```
-
-El nombre `Postgres` debe coincidir exactamente con el nombre del servicio de base de datos. Railway resolvera automaticamente el usuario, la contrasena, el host, el puerto y la base de datos correctos.
-
-Si prefieres usar variables separadas, configura referencias para todas ellas, sin mezclar valores del `.env` local:
-
-```text
-DB_HOST=<PGHOST del servicio PostgreSQL>
-DB_PORT=<PGPORT del servicio PostgreSQL>
-DB_NAME=<PGDATABASE del servicio PostgreSQL>
-DB_USER=<PGUSER del servicio PostgreSQL>
-DB_PASSWORD=<PGPASSWORD del servicio PostgreSQL>
-STATIC_PATH=/app
-```
-
-No uses `localhost` para `DB_HOST`: dentro de Railway debe ser el host interno proporcionado por PostgreSQL. Tampoco uses `5432` a menos que `PGPORT` tenga exactamente ese valor.
-
-```text
-DB_HOST=${{Postgres.PGHOST}}
-DB_PORT=${{Postgres.PGPORT}}
-DB_NAME=${{Postgres.PGDATABASE}}
-DB_USER=${{Postgres.PGUSER}}
-DB_PASSWORD=${{Postgres.PGPASSWORD}}
-```
-
-El nombre `Postgres` debe coincidir con el nombre real del servicio de base de datos. Si cambias o regeneras la contrasena de PostgreSQL, actualiza las referencias y vuelve a desplegar la aplicacion.
-
-Despues de guardar las variables:
-
-1. Abre **Deployments** en la aplicacion.
-2. Selecciona **Redeploy** o crea un nuevo deploy con un push.
-3. En los logs, confirma que aparece `Conectado a PostgreSQL`.
-
-## 5. Crear las tablas y cargar datos
-
-El montaje `docker-compose.yml` solo inicializa PostgreSQL local; Railway no ejecuta automaticamente esos scripts. Ejecuta `schema.sql` y `seed.sql` una vez contra la base de datos de Railway.
-
-Desde la consola del servicio PostgreSQL, o desde un equipo que tenga `psql` instalado:
-
-```powershell
-psql "postgresql://<PGUSER>:<PGPASSWORD>@<PGHOST>:<PGPORT>/<PGDATABASE>" -f db/schema.sql
-psql "postgresql://<PGUSER>:<PGPASSWORD>@<PGHOST>:<PGPORT>/<PGDATABASE>" -f db/seed.sql
-```
-
-### Opcion recomendada: ejecutar SQL desde Railway
-
-La consola **Shell** del servicio PostgreSQL no contiene los archivos de tu repositorio. Por eso no debes escribir `/schema.sql` ni intentar ejecutarlo como comando; puede producir `Permission denied`.
-
-Abre el servicio PostgreSQL, entra en **Data** o **Query**, copia el contenido completo de `db/schema.sql`, pegalo y ejecutalo. Despues repite el proceso con `db/seed.sql`.
-
-Si tu proyecto no muestra un editor SQL, ejecuta los comandos `psql` anteriores desde tu equipo. Debes reemplazar los valores entre `< >` por las variables reales del servicio PostgreSQL. La ruta correcta dentro del repositorio es `db/schema.sql`, no `/schema.sql`.
-
-## 6. Desplegar y revisar logs
-
-1. Guarda los cambios y haz push a GitHub.
-2. En Railway abre **Deployments** y espera a que termine el build.
-3. En **Logs**, confirma mensajes similares a:
-
-```text
-Servidor ejecutandose en el puerto <PORT>
-Conectado a PostgreSQL
-```
-
-Errores frecuentes:
-
-- `ECONNREFUSED`: `DB_HOST`, puerto o referencias a PostgreSQL incorrectos.
-- `password authentication failed`: usuario, contrasena o base de datos incorrectos.
-- `relation "productos" does not exist`: falta ejecutar `db/schema.sql`.
-- La pagina devuelve 404: falta el `Dockerfile` de la raiz o `STATIC_PATH` no es `/app`.
-- Railway marca el servicio como no saludable: el servidor no esta escuchando en `process.env.PORT` y `0.0.0.0`.
-
-## 7. Pruebas finales
-
-Reemplaza `<DOMINIO>` por el dominio publico generado por Railway:
-
-```powershell
-curl https://<DOMINIO>/
-curl https://<DOMINIO>/productos
-```
-
-La segunda peticion debe devolver un arreglo JSON con los productos de `db/seed.sql`. Tambien prueba desde el navegador:
-
-- La tienda React carga con sus estilos y recursos compilados.
-- Los productos aparecen en pantalla.
-- La peticion `GET /productos` no devuelve error 500.
-- Las rutas de catalogo, detalle, carrito y checkout cargan correctamente.
-
-## Checklist
-
-- [ ] El codigo esta en GitHub y no contiene `.env`.
-- [ ] Railway tiene servicios de aplicacion y PostgreSQL.
-- [ ] La aplicacion usa `process.env.PORT` y escucha en `0.0.0.0`.
-- [ ] La imagen incluye el build estatico de React.
-- [ ] Las variables `DB_*` apuntan al PostgreSQL de Railway.
-- [ ] Se ejecutaron `schema.sql` y `seed.sql`.
-- [ ] El dominio publico abre `/` y `/productos`.
-- [ ] Los logs muestran conexion exitosa a PostgreSQL.
+- [ ] The application service builds with the repository-root `Dockerfile`.
+- [ ] A PostgreSQL service is attached through the `DATABASE_URL` reference.
+- [ ] The application uses Railway's assigned `PORT`; no fixed production port is configured.
+- [ ] The health check path is `/health` and returns HTTP `200`.
+- [ ] Migrations complete and `GET /productos` returns JSON.
+- [ ] The first administrator account was promoted with the SQL query above.
+- [ ] No credentials or session tokens were added to tracked files or CI.

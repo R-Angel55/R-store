@@ -210,6 +210,16 @@ app.use(express.json());
 app.use(express.static(rootPath));
 app.use("/auth", createAuthRouter(pool));
 
+app.get("/health", async (_req: Request, res: Response): Promise<void> => {
+    try {
+        await pool.query("SELECT 1");
+        res.status(200).json({ status: "ok", database: "connected" });
+    } catch {
+        console.error("Health check failed: PostgreSQL is unavailable.");
+        res.status(503).json({ status: "error", database: "unavailable" });
+    }
+});
+
 app.get(/^\/admin(?:\/.*)?$/, (req: Request, res: Response, next: NextFunction): void => {
     if (req.get("accept")?.includes("text/html")) {
         res.sendFile(path.join(rootPath, "index.html"));

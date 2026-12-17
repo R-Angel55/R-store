@@ -7,12 +7,13 @@ RStore is an electronics storefront portfolio project. The React storefront, Exp
 - Spanish storefront with product catalog, text search, category, price, and stock filters, and sorting.
 - Product detail pages with description, price, and available stock.
 - Shopping cart with editable quantities, stock limits, subtotal, and total; cart contents persist in `localStorage`.
-- Email checkout for multi-product orders, with order confirmation and stock-conflict feedback.
+- Guest or signed-in checkout for multi-product orders, with order confirmation and stock-conflict feedback.
 - Product and order APIs with validation and transactional stock updates.
-- User registration and login with scrypt password hashes and expiring, httpOnly sessions.
+- User registration and login with scrypt password hashes and seven-day, httpOnly sessions.
+- Per-user order history and a role-protected administration panel for products and order status.
 - Multi-stage Docker build that serves the production frontend and API on one port.
 
-Authentication middleware and the admin-role middleware are available for later route protection; existing store routes remain public.
+Admin APIs require an authenticated administrator. Checkout remains available to guests, and existing catalog and checkout routes remain public.
 
 ## Technology
 
@@ -23,7 +24,7 @@ Authentication middleware and the admin-role middleware are available for later 
 
 ## Architecture
 
-In production, Express serves the Vite-built React single-page app and JSON API from the same origin and port. In development, Vite serves the frontend on port `5173` and proxies `/productos` and `/pedidos` to Express on port `3000`. Express reads and writes product and order data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction.
+In production, Express serves the Vite-built React single-page app and JSON API from the same origin and port. In development, Vite serves the frontend on port `5173` and proxies API requests to Express on port `3000`. Express reads and writes data in PostgreSQL using parameterized queries. Order creation locks the selected product rows and records the order and stock changes in one database transaction. Session cookies are httpOnly and Secure in production.
 
 ## Requirements
 
@@ -33,20 +34,17 @@ In production, Express serves the Vite-built React single-page app and JSON API 
 
 ## Environment variables
 
-Copy `.env.example` to `.env` for local development. The example values are for local use only; change them where appropriate and never commit `.env`.
+Copy `.env.example` to `.env` for local development. Keep `.env` untracked and do not put production credentials or connection strings in source control.
 
-| Variable | Purpose | Example |
-| --- | --- | --- |
-| `DB_HOST` | PostgreSQL hostname (overridden to `db` inside Compose) | `localhost` |
-| `DB_PORT` | PostgreSQL port | `5432` |
-| `DB_NAME` | Database name | `rstore` |
-| `DB_USER` | Database user | `rstore` |
-| `DB_PASSWORD` | Local database password | `rstore_local_only` |
-| `DB_HOST_PORT` | Host port published for PostgreSQL by Compose | `5433` |
-| `PORT` | Server port | `3000` |
-| `APP_PORT` | Host port exposed by Compose | `3000` |
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string; takes precedence over `DB_*` when present. |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Individual PostgreSQL connection settings, primarily for local development. |
+| `DB_HOST_PORT` | Host port published for PostgreSQL by Compose. |
+| `PORT` | HTTP port; the deployment platform supplies this value. |
+| `APP_PORT` | Host port exposed by Compose. |
 
-Compose also has local-only defaults, so `.env` is optional for a quick local start. Set real credentials through an untracked `.env` for any shared or deployed environment.
+Compose has local-development defaults, so `.env` is optional for a quick local start. Use the platform's PostgreSQL connection reference for deployment; do not copy credentials into tracked files.
 
 ## Run with Docker Compose
 
@@ -56,7 +54,7 @@ From the repository root:
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the complete storefront. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The separate host port avoids conflicts with a local PostgreSQL service; the app connects to the container on port `5432`. On startup, the server applies any pending numbered SQL files in `db/migrations/` in individual transactions and tracks them in `schema_migrations`. A completely new database also loads the examples from `db/seed.sql` during its initial migration.
+Open [http://localhost:3000](http://localhost:3000) for the complete storefront and [http://localhost:3000/health](http://localhost:3000/health) for the server and database health status. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The app connects to the container on port `5432`. On startup, the server applies pending numbered migrations in individual transactions and tracks them in `schema_migrations`. A completely new database also loads the examples from `db/seed.sql` during its initial migration.
 
 The seed is idempotent and can also be applied manually after the server has started:
 
@@ -81,7 +79,7 @@ docker compose up --build
 
 ## Run without Docker
 
-1. Copy `.env.example` to `.env`, configure its database credentials, install and start PostgreSQL, then create the matching database and user.
+1. Copy `.env.example` to `.env`, configure a local PostgreSQL connection, install and start PostgreSQL, then create the matching database and user. `DATABASE_URL` can be used instead of the individual `DB_*` settings.
 2. Install server dependencies and start the server; it applies pending migrations automatically:
 
    ```sh
@@ -115,12 +113,27 @@ docker compose up --build
 - `/` and `/catalogo`: searchable, filterable, sortable catalog.
 - `/producto/:id`: product description, price, stock, and add-to-cart control.
 - `/carrito`: editable cart quantities, item removal, subtotal, and total.
-- `/checkout`: email form, order summary, and order confirmation.
+- `/checkout`: guest email or signed-in account email, order summary, and order confirmation.
+- `/login` and `/registro`: account sign-in and registration.
+- `/mis-pedidos`: protected order history for the signed-in user.
+- `/admin`, `/admin/productos`, and `/admin/pedidos`: protected admin dashboard and management screens.
 - Unknown routes show the not-found page.
+
+## Database migrations
+
+Versioned SQL migrations live in `db/migrations/` and are applied in numeric order at server startup. Each pending migration runs in its own transaction and is recorded in `schema_migrations`, so applied migrations are not repeated. The initial migration creates the store schema and safely supports an existing store schema; a new database also loads example products from `db/seed.sql`.
 
 ## API
 
 All endpoints return JSON.
+
+### `GET /health`
+
+Checks that the server can reach PostgreSQL. It returns HTTP `200` with `{"status":"ok","database":"connected"}` when healthy, or HTTP `503` with a generic unavailable state. It does not expose connection details.
+
+```sh
+curl http://localhost:3000/health
+```
 
 ### Authentication
 
@@ -131,7 +144,18 @@ All endpoints return JSON.
 
 Only a SHA-256 hash of the random session token is stored in PostgreSQL. Passwords are salted and hashed with scrypt. Registration does not accept a role from the request body.
 
-Import [auth-postman-collection.json](./complements/auth-postman-collection.json) into Postman for an ordered API flow, and see [auth-verification.md](./complements/auth-verification.md) for the verification notes.
+### User order history
+
+- `GET /mis-pedidos`: requires a session and returns only the signed-in user's orders, newest first, with their item details. Without a session it returns `401`.
+- `POST /pedidos` and the backward-compatible `POST /pedido`: accept guest orders using the submitted email. With a valid session, the server associates the order with the current user and uses the account email instead.
+
+### Administration
+
+The admin panel is available at `/admin` to users with the `admin` role. Admin API routes require a session and admin role; unauthenticated requests receive `401`, and customer accounts receive `403`.
+
+- `POST /admin/productos`, `PUT /admin/productos/:id`, and `DELETE /admin/productos/:id`: create, update, and delete products. Products with order history cannot be deleted and return `409`.
+- `GET /admin/pedidos`: returns orders, customer details, and item details.
+- `PATCH /admin/pedidos/:id/estado`: updates an order to `confirmado`, `enviado`, `entregado`, or `cancelado`.
 
 ### `GET /productos`
 
@@ -181,35 +205,9 @@ Returns one product with its metadata. A missing product returns `404 Not Found`
 curl http://localhost:3000/productos/1
 ```
 
-### `POST /productos`
-
-Creates a product. `nombre` must be non-empty, `precio` must be greater than zero, and `stock` must be a non-negative integer.
-
-```sh
-curl -X POST http://localhost:3000/productos \
-  -H "Content-Type: application/json" \
-  -d '{"nombre":"USB-C Hub","precio":39.99,"stock":12}'
-```
-
-Example response (`201 Created`):
-
-```json
-{
-  "id_producto": 6,
-  "nombre": "USB-C Hub",
-  "precio": "39.99",
-  "stock": 12,
-  "categoria": "General",
-  "descripcion": "",
-  "imagen_url": ""
-}
-```
-
-Invalid input returns `400 Bad Request`; unexpected server/database errors return a generic `500` response without database details.
-
 ### `POST /pedidos`
 
-Creates an order containing one or more products. Repeated product IDs are combined before stock is checked. The server locks product rows in ID order, computes the total from database prices, records the order header and detail, and decrements all stock in one transaction.
+Creates an order containing one or more products. Guests must provide an email; authenticated users are linked to their account and the account email is used. Repeated product IDs are combined before stock is checked. The server locks product rows in ID order, computes the total from database prices, records the order header and detail, and decrements all stock in one transaction.
 
 ```sh
 curl -X POST http://localhost:3000/pedidos \
@@ -259,9 +257,31 @@ curl -X POST http://localhost:3000/pedido \
 
 Returns `201 Created` with the created order. Invalid input returns `400`, an unknown product returns `404`, and insufficient stock returns `409`.
 
+## End-to-end tests
+
+Run the Playwright suite with:
+
+```sh
+npm --prefix frontend run test:e2e
+```
+
+The command builds the application and starts a dedicated, ephemeral Docker Compose project with its own PostgreSQL database; it never uses the development database. The suite covers catalog search, guest checkout, registration and signed-in order history, and stock-conflict handling with the cart preserved. The runner removes its containers, network, and database volume when finished. CI runs the same suite and uploads the Playwright report and test artifacts if it fails.
+
+## Deployment
+
+Deploy using the repository-root Dockerfile and a Railway PostgreSQL service. The server applies migrations at startup and reads the platform-provided `PORT`; configure the application service's `DATABASE_URL` reference to PostgreSQL. See [DEPLOY_RAILWAY.md](./DEPLOY_RAILWAY.md) for the deployment procedure, admin promotion, and health check.
+
+- Live storefront: _Add the Railway public URL after deployment._
+
 ## Screenshots
 
-<!-- TODO: Add screenshots of the catalog, product detail, cart, and checkout. -->
+<!-- Replace these placeholders with current screenshots after deployment. -->
+
+| Screen | Updated capture |
+| --- | --- |
+| Storefront and catalog | _Screenshot pending_ |
+| Cart and checkout | _Screenshot pending_ |
+| Admin dashboard | _Screenshot pending_ |
 
 ## Project structure
 
@@ -271,9 +291,14 @@ Returns `201 Created` with the created order. Invalid input returns `400`, an un
 │   └── workflows/
 │       └── ci.yml
 ├── db/
-│   ├── schema.sql
+│   ├── migrations/
+│   │   ├── 001_initial_schema.sql
+│   │   ├── 002_users_sessions.sql
+│   │   └── 003_order_user_history.sql
 │   └── seed.sql
 ├── frontend/
+│   ├── e2e/
+│   ├── playwright.config.ts
 │   ├── src/
 │   │   ├── context/
 │   │   ├── pages/
@@ -292,6 +317,7 @@ Returns `201 Created` with the created order. Invalid input returns `400`, an un
 ├── complements/          # Local-only notes and verification artifacts (git-ignored)
 ├── Dockerfile
 ├── docker-compose.yml
+├── docker-compose.e2e.yml
 ├── .dockerignore
 └── DEPLOY_RAILWAY.md
 ```

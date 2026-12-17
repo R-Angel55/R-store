@@ -24,15 +24,27 @@ services:
       db:
         condition: service_healthy
     environment:
+      DATABASE_URL: ${DATABASE_URL:-}
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-rstore}
       DB_USER: ${DB_USER:-rstore}
       DB_PASSWORD: ${DB_PASSWORD:-rstore_local_only}
+      NODE_ENV: ${NODE_ENV:-development}
       PORT: 3000
       STATIC_PATH: /app/public
     ports:
       - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(response=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
