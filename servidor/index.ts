@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import express, { ErrorRequestHandler, NextFunction, Request, Response } from "express";
 import path from "path";
 import { Pool } from "pg";
+import { createAuthRouter } from "./auth";
 import { runMigrations } from "./migrations";
 import {
     parseOrderInput,
@@ -180,6 +181,7 @@ async function createOrder(email: string, items: OrderItemInput[]): Promise<Crea
 
 app.use(express.json());
 app.use(express.static(rootPath));
+app.use("/auth", createAuthRouter(pool));
 
 app.get("/productos", async (req: Request, res: Response): Promise<void> => {
     const filters = parseProductFilters(req.query);
@@ -347,7 +349,7 @@ app.post("/pedido", async (req: Request, res: Response): Promise<void> => {
 });
 
 app.use((req: Request, res: Response, next: NextFunction): void => {
-    const apiRoutes = ["/productos", "/pedidos", "/pedido"];
+    const apiRoutes = ["/auth", "/productos", "/pedidos", "/pedido"];
     const isApiRoute =
         req.path === "/api" ||
         req.path.startsWith("/api/") ||

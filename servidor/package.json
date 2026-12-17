@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "npm run build && node --test validation.test.js"
+    "test": "npm run build && node --test validation.test.js auth.test.js"
   },
   "keywords": [],
   "author": "",

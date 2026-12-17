@@ -20,6 +20,17 @@ export interface MultiOrderInput {
     items: OrderItemInput[];
 }
 
+export interface RegisterInput {
+    nombre: string;
+    email: string;
+    password: string;
+}
+
+export interface LoginInput {
+    email: string;
+    password: string;
+}
+
 export type ProductSortOrder = "precio-asc" | "precio-desc" | "nombre";
 
 function isProductSortOrder(value: string): value is ProductSortOrder {
@@ -162,6 +173,40 @@ function parseOrderEmail(value: unknown): string | null {
         return null;
     }
     return value.trim();
+}
+
+function parseAuthPassword(value: unknown): string | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    const length = Array.from(value).length;
+    return length >= 8 && length <= 128 ? value : null;
+}
+
+export function parseRegisterInput(value: unknown): RegisterInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const nombre = typeof value.nombre === "string" ? value.nombre.trim() : "";
+    const email = parseOrderEmail(value.email)?.toLowerCase() ?? null;
+    const password = parseAuthPassword(value.password);
+    if (!nombre || nombre.length > 100 || !email || !password) {
+        return null;
+    }
+
+    return { nombre, email, password };
+}
+
+export function parseLoginInput(value: unknown): LoginInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+
+    const email = parseOrderEmail(value.email)?.toLowerCase() ?? null;
+    const password = parseAuthPassword(value.password);
+    return email && password ? { email, password } : null;
 }
 
 function parseOrderItem(value: unknown): OrderItemInput | null {
