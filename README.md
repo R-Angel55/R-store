@@ -9,9 +9,10 @@ RStore is an electronics storefront portfolio project. The React storefront, Exp
 - Shopping cart with editable quantities, stock limits, subtotal, and total; cart contents persist in `localStorage`.
 - Email checkout for multi-product orders, with order confirmation and stock-conflict feedback.
 - Product and order APIs with validation and transactional stock updates.
+- User registration and login with scrypt password hashes and expiring, httpOnly sessions.
 - Multi-stage Docker build that serves the production frontend and API on one port.
 
-Customer authentication and an administration panel are not part of this phase.
+Authentication middleware and the admin-role middleware are available for later route protection; existing store routes remain public.
 
 ## Technology
 
@@ -55,7 +56,15 @@ From the repository root:
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the complete storefront. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The separate host port avoids conflicts with a local PostgreSQL service; the app connects to the container on port `5432`. The database initializes from `db/schema.sql` and `db/seed.sql` when its data volume is created for the first time.
+Open [http://localhost:3000](http://localhost:3000) for the complete storefront. Compose builds the frontend and TypeScript server, then runs the API and serves the production frontend on port `3000`. PostgreSQL is published on `127.0.0.1:5433` by default (configurable with `DB_HOST_PORT`) and is reachable only from the local machine. The separate host port avoids conflicts with a local PostgreSQL service; the app connects to the container on port `5432`. On startup, the server applies any pending numbered SQL files in `db/migrations/` in individual transactions and tracks them in `schema_migrations`. A completely new database also loads the examples from `db/seed.sql` during its initial migration.
+
+The seed is idempotent and can also be applied manually after the server has started:
+
+```sh
+docker compose exec -T db psql -U rstore -d rstore < db/seed.sql
+```
+
+For a local PostgreSQL instance, the server applies the seed on the first startup against a new database. You can also apply `db/seed.sql` manually with `psql` after migrations.
 
 To stop the services, press `Ctrl+C`, then run:
 
@@ -72,24 +81,27 @@ docker compose up --build
 
 ## Run without Docker
 
-1. Install and start PostgreSQL, then create the database and user matching `.env`.
-2. Apply the schema and sample data from the repository root:
-
-   ```sh
-   psql -U rstore -d rstore -f db/schema.sql
-   psql -U rstore -d rstore -f db/seed.sql
-   ```
-
-3. Copy `.env.example` to `.env`. Keep `DB_HOST=localhost` for a local PostgreSQL server and set the database credentials as needed.
-4. Install dependencies, run the server tests (which compile TypeScript), and start the API:
+1. Copy `.env.example` to `.env`, configure its database credentials, install and start PostgreSQL, then create the matching database and user.
+2. Install server dependencies and start the server; it applies pending migrations automatically:
 
    ```sh
    npm --prefix servidor ci
-   npm --prefix servidor test
    npm --prefix servidor start
    ```
 
-5. In a second terminal, install and start the frontend development server:
+3. Optionally, in another terminal, load sample data:
+
+   ```sh
+   psql -U rstore -d rstore -f db/seed.sql
+   ```
+
+4. Run the server tests (which compile TypeScript) with:
+
+   ```sh
+   npm --prefix servidor test
+   ```
+
+5. In another terminal, install and start the frontend development server:
 
    ```sh
    npm --prefix frontend ci
@@ -109,6 +121,17 @@ docker compose up --build
 ## API
 
 All endpoints return JSON.
+
+### Authentication
+
+- `POST /auth/registro`: accepts `nombre`, `email`, and `password` (at least 8 characters); new accounts always receive the `cliente` role. Returns `201`; a duplicate email returns `409`.
+- `POST /auth/login`: accepts `email` and `password`. Successful login sets an httpOnly, SameSite=Lax session cookie that expires in seven days. The cookie is Secure in production. Invalid credentials return the same generic `401` response.
+- `GET /auth/me`: returns the current user as `{ "user": ... }`, or `401` without a valid session.
+- `POST /auth/logout`: deletes the current session, clears the cookie, and returns `204`.
+
+Only a SHA-256 hash of the random session token is stored in PostgreSQL. Passwords are salted and hashed with scrypt. Registration does not accept a role from the request body.
+
+Import [auth-postman-collection.json](./complements/auth-postman-collection.json) into Postman for an ordered API flow, and see [auth-verification.md](./complements/auth-verification.md) for the verification notes.
 
 ### `GET /productos`
 
