@@ -114,14 +114,71 @@ docker compose up --build
 
 ## Frontend screens
 
-- `/` and `/catalogo`: searchable, filterable, sortable catalog.
-- `/producto/:id`: product description, price, stock, and add-to-cart control.
-- `/carrito`: editable cart quantities, item removal, subtotal, and total.
-- `/checkout`: guest email or signed-in account email, order summary, and order confirmation.
-- `/login` and `/registro`: account sign-in and registration.
-- `/mis-pedidos`: protected order history for the signed-in user.
-- `/admin`, `/admin/productos`, and `/admin/pedidos`: protected admin dashboard and management screens.
-- Unknown routes show the not-found page.
+### Catalog (`/` and `/catalogo`)
+
+![Catalog page](docs/screenshots/catalog.png)
+
+*The searchable, filterable, and sortable product catalog.*
+
+### Product detail (`/producto/:id`)
+
+![Product detail page](docs/screenshots/product-detail.png)
+
+*Product details with price, stock, and add-to-cart controls.*
+
+### Cart (`/carrito`)
+
+![Shopping cart page](docs/screenshots/cart.png)
+
+*The cart with editable quantities, item removal, and order totals.*
+
+### Checkout (`/checkout`)
+
+![Checkout page](docs/screenshots/checkout.png)
+
+*Order review and confirmation for guest or signed-in customers.*
+
+### Login (`/login`)
+
+![Login page](docs/screenshots/login.png)
+
+*The account sign-in form.*
+
+### Registration (`/registro`)
+
+![Registration page](docs/screenshots/register.png)
+
+*The new account registration form.*
+
+### My orders (`/mis-pedidos`)
+
+![My orders page](docs/screenshots/my-orders.png)
+
+*The signed-in customer's order history.*
+
+### Admin dashboard (`/admin`)
+
+![Admin dashboard](docs/screenshots/admin-dashboard.png)
+
+*The protected dashboard for store administrators.*
+
+### Admin products (`/admin/productos`)
+
+![Admin products page](docs/screenshots/admin-products.png)
+
+*The administrator's product management screen.*
+
+### Admin orders (`/admin/pedidos`)
+
+![Admin orders page](docs/screenshots/admin-orders.png)
+
+*The administrator's order management screen.*
+
+### Not found
+
+![Not-found page](docs/screenshots/not-found.png)
+
+*The page displayed for unknown routes.*
 
 ## Database migrations
 
