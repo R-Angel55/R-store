@@ -11,8 +11,18 @@ import { parseLoginInput, parseRegisterInput } from "./validation";
 const PASSWORD_KEY_LENGTH = 64;
 const PASSWORD_SALT_LENGTH = 16;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const LOGIN_FAILURE_LIMIT = 5;
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 export const SESSION_COOKIE_NAME = "rstore_session";
 const dummyPasswordHash = hashPassword(randomBytes(32).toString("hex"));
+
+interface LoginFailureWindow {
+    attempts: number;
+    expiresAt: number;
+}
+
+// For multi-instance deployments, replace this process-local map with a shared store.
+const loginFailures = new Map<string, LoginFailureWindow>();
 
 export type UserRole = "cliente" | "admin";
 
@@ -121,6 +131,33 @@ function isDuplicateEmailError(error: unknown): boolean {
         error.constraint === "usuarios_email_unique";
 }
 
+function getLoginFailureKey(email: string, ip: string): string {
+    return JSON.stringify([email, ip]);
+}
+
+function isLoginRateLimited(key: string): boolean {
+    const failureWindow = loginFailures.get(key);
+    if (!failureWindow) {
+        return false;
+    }
+    if (failureWindow.expiresAt <= Date.now()) {
+        loginFailures.delete(key);
+        return false;
+    }
+    return failureWindow.attempts >= LOGIN_FAILURE_LIMIT;
+}
+
+function recordLoginFailure(key: string): boolean {
+    const now = Date.now();
+    const failureWindow = loginFailures.get(key);
+    const activeWindow = failureWindow && failureWindow.expiresAt > now
+        ? failureWindow
+        : { attempts: 0, expiresAt: now + LOGIN_FAILURE_WINDOW_MS };
+    activeWindow.attempts += 1;
+    loginFailures.set(key, activeWindow);
+    return activeWindow.attempts >= LOGIN_FAILURE_LIMIT;
+}
+
 function createSessionMiddleware(pool: Pool, optional: boolean): RequestHandler {
     return async (req, res, next): Promise<void> => {
         const token = readSessionToken(req.headers.cookie);
@@ -222,6 +259,15 @@ export function createAuthRouter(pool: Pool): Router {
             return;
         }
 
+        const loginFailureKey = getLoginFailureKey(
+            input.email,
+            req.ip ?? req.socket.remoteAddress ?? "unknown",
+        );
+        if (isLoginRateLimited(loginFailureKey)) {
+            res.status(429).json({ error: "Demasiados intentos de inicio de sesión. Inténtalo más tarde." });
+            return;
+        }
+
         try {
             const result = await pool.query<StoredUser>(
                 `SELECT id, nombre, email, password_hash, rol, created_at
@@ -233,6 +279,12 @@ export function createAuthRouter(pool: Pool): Router {
             const passwordHash = user?.password_hash ?? await dummyPasswordHash;
             const passwordMatches = await verifyPassword(input.password, passwordHash);
             if (!user || !passwordMatches) {
+                if (recordLoginFailure(loginFailureKey)) {
+                    res.status(429).json({
+                        error: "Demasiados intentos de inicio de sesión. Inténtalo más tarde.",
+                    });
+                    return;
+                }
                 res.status(401).json({ error: "Credenciales inválidas." });
                 return;
             }
@@ -244,6 +296,7 @@ export function createAuthRouter(pool: Pool): Router {
                  VALUES ($1, $2, $3)`,
                 [user.id, hashSessionToken(token), expiresAt]
             );
+            loginFailures.delete(loginFailureKey);
             res.cookie(SESSION_COOKIE_NAME, token, {
                 ...sessionCookieOptions(),
                 expires: expiresAt,
